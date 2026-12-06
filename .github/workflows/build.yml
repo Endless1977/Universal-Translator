@@ -3,10 +3,16 @@ name: Build APK + Windows exe
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
   workflow_dispatch:
 
 permissions:
   contents: write
+
+env:
+  WHISPER_CPP_VERSION: v1.9.6
 
 jobs:
   android:
@@ -20,15 +26,27 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
+      - name: Get whisper.cpp
+        run: git clone --depth 1 --branch "$WHISPER_CPP_VERSION" https://github.com/ggml-org/whisper.cpp android/app/src/main/cpp/whisper.cpp
       - name: Download YAMNet animal-sound model
         run: |
           mkdir -p android/app/src/main/assets
           curl -fsSL -o android/app/src/main/assets/yamnet.tflite \
             https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/audio_classification/android/lite-model_yamnet_classification_tflite_1.tflite
+      - name: Signing key (optional repo secret)
+        env:
+          KS: ${{ secrets.UT_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/ut.jks"
+            echo "UT_KEYSTORE=$RUNNER_TEMP/ut.jks" >> "$GITHUB_ENV"
+          fi
       - name: Build APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
-      - run: cp android/app/build/outputs/apk/debug/app-debug.apk UniversalTranslator.apk
+        env:
+          UT_KEYSTORE_PASSWORD: ${{ secrets.UT_KEYSTORE_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - run: cp android/app/build/outputs/apk/release/app-release.apk UniversalTranslator.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android
@@ -41,6 +59,7 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: "1.22"
+          cache: false
       - name: Build portable exe
         working-directory: windows
         run: |

@@ -56,3 +56,12 @@ object Languages {
         return byCode(code)
     }
 }
+
+private val FLAGS = mapOf(
+    "nl" to "🇳🇱", "en" to "🇬🇧", "de" to "🇩🇪", "fr" to "🇫🇷", "es" to "🇪🇸", "it" to "🇮🇹",
+    "pt" to "🇵🇹", "pl" to "🇵🇱", "tr" to "🇹🇷", "ar" to "🇸🇦", "uk" to "🇺🇦", "ru" to "🇷🇺",
+    "ro" to "🇷🇴", "bg" to "🇧🇬", "hu" to "🇭🇺", "cs" to "🇨🇿", "el" to "🇬🇷", "sv" to "🇸🇪",
+    "da" to "🇩🇰", "no" to "🇳🇴", "fi" to "🇫🇮", "he" to "🇮🇱", "fa" to "🇮🇷", "hi" to "🇮🇳",
+    "zh" to "🇨🇳", "ja" to "🇯🇵", "ko" to "🇰🇷", "th" to "🇹🇭", "vi" to "🇻🇳", "id" to "🇮🇩",
+)
+val Lang.flag: String get() = FLAGS[code] ?: "🌐"

@@ -1,0 +1,70 @@
+name: Android screenshots
+
+# Runs the latest APK in an Android emulator with demo content and commits
+# the screenshots to docs/screenshots (used by the README).
+on:
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["Build APK + Windows exe"]
+    types: [completed]
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Download latest APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download latest -p UniversalTranslator.apk -R "$GITHUB_REPOSITORY"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run emulator and take screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r UniversalTranslator.apk
+            adb shell pm grant nl.endless.translator android.permission.RECORD_AUDIO
+            adb shell cmd uimode night yes
+            mkdir -p docs/screenshots
+            adb shell am start -W -n nl.endless.translator/.MainActivity
+            sleep 6
+            adb exec-out screencap -p > docs/screenshots/android-start.png
+            adb shell am force-stop nl.endless.translator
+            adb shell am start -W -n nl.endless.translator/.MainActivity --ez demo true
+            sleep 6
+            adb exec-out screencap -p > docs/screenshots/android-vertalen.png
+            adb shell am force-stop nl.endless.translator
+            adb shell am start -W -n nl.endless.translator/.MainActivity --ez demo true --es tab hearing
+            sleep 6
+            adb exec-out screencap -p > docs/screenshots/android-superhoren.png
+            adb shell am force-stop nl.endless.translator
+            adb shell am start -W -n nl.endless.translator/.MainActivity --ez demo true --es tab animals
+            sleep 6
+            adb exec-out screencap -p > docs/screenshots/android-dieren.png
+            adb shell am force-stop nl.endless.translator
+            adb shell am start -W -n nl.endless.translator/.MainActivity --ez credits true
+            sleep 6
+            adb exec-out screencap -p > docs/screenshots/android-credits.png
+      - name: Commit screenshots
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/android-*.png
+          git diff --cached --quiet || git commit -m "Android-screenshots bijgewerkt"
+          git push

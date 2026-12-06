@@ -8,14 +8,17 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.mlkit.nl.languageid.LanguageIdentification
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
-enum class Tab { TRANSLATE, ANIMALS }
+enum class Tab { TRANSLATE, HEARING, ANIMALS }
+enum class Recognizer { WHISPER, ANDROID }
 enum class Mode { ONE_WAY, CONVERSATION }
 enum class Engine { ON_DEVICE, OLLAMA }
 enum class Side { AUTO, MINE, THEIRS }
@@ -60,6 +63,17 @@ data class UiState(
     val animalNow: AnimalReading? = null,
     val animalHistory: List<AnimalReading> = emptyList(),
     val animalSpeak: Boolean = false,
+    // language recognition
+    val recognizer: Recognizer = Recognizer.WHISPER,
+    val whisperModel: WhisperModel = WhisperModel.BASE,
+    val whisperBusy: Boolean = false,
+    // superhoren
+    val hearOn: Boolean = false,
+    val hear: SuperHearing.Settings = SuperHearing.Settings(),
+    val hearSubtitles: Boolean = false,
+    val hearInDb: Float = -90f,
+    val hearGainDb: Float = 0f,
+    val hearLimiting: Boolean = false,
 )
 
 /** In conversation mode the other person's language can't be "auto". */
@@ -76,7 +90,7 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
     private val speech = SpeechEngine(app, this)
     private val mlkit = MlKitTranslator()
     private val langId = LanguageIdentification.getClient()
-    private val speaker = Speaker(app, onSpeakingStart = { speech.pause() }, onSpeakingDone = { speech.resume() })
+    private val speaker = Speaker(app, onSpeakingStart = { speech.pause(); whisper.pause() }, onSpeakingDone = { speech.resume(); whisper.resume() })
         .also { it.rate = state.speechRate }
     private val finalsMutex = Mutex()
     private var partialJob: Job? = null
@@ -84,6 +98,13 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
     private var liveTag: String? = null
     private var ollama: OllamaTranslator? = null
     private var ollamaKey = ""
+
+    private val whisper = WhisperListener(this)
+    private val hearing = SuperHearing(app).apply {
+        settings = state.hear
+        onMeter = { i, g, l -> state = state.copy(hearInDb = i, hearGainDb = g, hearLimiting = l) }
+        onError = { msg -> stopHearing(); setStatus(msg) }
+    }
 
     private val animalInterpreter = AnimalInterpreter()
     private val animals = AnimalListener(app, ::onAnimalSounds) { msg ->
@@ -95,17 +116,22 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
     private fun update(save: Boolean = true, restart: Boolean = false, f: (UiState) -> UiState) {
         state = f(state)
         if (save) save()
-        if (restart && state.listening) {
-            speech.start(speechConfig())
-            prepareModels()
-        }
+        if (restart && state.listening) startEngines()
+        if (restart && state.hearOn && state.hearSubtitles) whisper.candidates = candidates().map { it.code }
     }
 
     fun setTab(t: Tab) {
         if (t == state.tab) return
-        if (t == Tab.ANIMALS) stopListening() else stopAnimals()
+        stopListening()
+        stopAnimals()
+        stopHearing()
         update(save = false) { it.copy(tab = t) }
     }
+
+    fun setRecognizer(r: Recognizer) = update(restart = true) { it.copy(recognizer = r) }
+    fun setWhisperModel(m: WhisperModel) = update(restart = true) { it.copy(whisperModel = m) }
+    fun downloadWhisper() = ensureWhisper { setStatus("Whisper-model klaar: ${state.whisperModel.label}") }
+    fun whisperDownloaded(m: WhisperModel) = m.isDownloaded(getApplication())
 
     fun setSource(l: Lang) = update(restart = true) { it.copy(source = l) }
     fun setTarget(l: Lang) = update(restart = true) { it.copy(target = l) }
@@ -147,6 +173,32 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
         state = state.copy(lines = emptyList(), partial = "", partialTranslation = "")
     }
 
+    /** Example content for screenshots / first look (started with extra demo=true). */
+    fun loadDemo() {
+        val en = Languages.EN; val nl = Languages.NL
+        state = state.copy(
+            mode = Mode.CONVERSATION, source = en, target = nl, detected = en,
+            lines = listOf(
+                Line(nextId++, "Hi! Could you tell me how to get to the train station?", "Hoi! Kun je me vertellen hoe ik bij het station kom?", en, nl, false),
+                Line(nextId++, "Natuurlijk, loop hier rechtdoor en neem de tweede straat links.", "Of course, walk straight ahead and take the second street on the left.", nl, en, false),
+                Line(nextId++, "Thank you so much, have a great evening!", "Heel erg bedankt, nog een fijne avond!", en, nl, false),
+            ),
+            partial = "Graag gedaan, goede reis", partialTranslation = "You're welcome, have a good trip",
+            partialFrom = nl, partialTo = en,
+            animalNow = AnimalReading("Bark", "Hond", "🐕", "Blaf", "Ik wil iets: aandacht, spelen of naar buiten.",
+                "Herhaald blaffen met pauzes is vaak een verzoek. Let op waar hij naar kijkt of naartoe loopt.", 0.87f),
+            animalHistory = listOf(
+                AnimalReading("Purr", "Kat", "🐈", "Spinnen", "Ik voel me fijn en veilig bij jou.", "", 0.8f),
+                AnimalReading("Meow", "Kat", "🐈", "Miauw", "Mag ik iets van je? Eten, aandacht of de deur open.", "", 0.7f),
+                AnimalReading("Bark", "Hond", "🐕", "Blaf", "Ik wil iets: aandacht, spelen of naar buiten.", "", 0.87f),
+            ),
+            animalTop = listOf("Bark" to 0.87f, "Dog" to 0.74f, "Domestic animals, pets" to 0.41f, "Speech" to 0.08f),
+            hearInDb = -38f, hearGainDb = 22f, hearLimiting = false,
+            status = "Verbonden met Ollama – 2 modellen",
+            level = 0.7f,
+        )
+    }
+
     fun clearAnimals() {
         state = state.copy(animalHistory = emptyList(), animalNow = null)
     }
@@ -155,13 +207,64 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
 
     fun startListening() {
         stopAnimals()
+        stopHearing()
         state = state.copy(listening = true, status = "Luisteren…")
-        speech.start(speechConfig())
+        startEngines()
+    }
+
+    /** Whisper when the language must be recognised (Auto), Android's recognizer otherwise. */
+    private fun useWhisper() =
+        state.recognizer == Recognizer.WHISPER && fixedSpeechLang() == null && WhisperLib.available
+
+    private fun startEngines() {
+        speech.stop()
+        whisper.stop()
         prepareModels()
+        if (useWhisper()) {
+            ensureWhisper {
+                if (!state.listening) return@ensureWhisper
+                whisper.start(candidates().map { it.code })
+                setStatus("Luisteren (Whisper herkent: ${candidates().joinToString(" / ") { it.name }})…")
+            }
+        } else {
+            speech.start(speechConfig())
+        }
+    }
+
+    /** Download (once) and load the Whisper model, then run [then] on the main thread. */
+    private fun ensureWhisper(then: () -> Unit) {
+        if (!WhisperLib.available) {
+            setStatus("Whisper is niet beschikbaar op dit toestel; ik gebruik Android-herkenning.")
+            return
+        }
+        if (state.whisperBusy) return
+        val model = state.whisperModel
+        val ctx = getApplication<Application>()
+        viewModelScope.launch {
+            state = state.copy(whisperBusy = true)
+            try {
+                if (!model.isDownloaded(ctx)) {
+                    setStatus("Whisper-model downloaden (${model.sizeMb} MB, eenmalig)…")
+                    model.download(ctx) { pct -> setStatus("Whisper-model downloaden… $pct%") }
+                }
+                setStatus("Whisper laden…")
+                val ok = withContext(Dispatchers.IO) { WhisperLib.load(model.localFile(ctx).path) }
+                if (!ok) {
+                    model.localFile(ctx).delete()
+                    throw IllegalStateException("model kon niet geladen worden, probeer opnieuw")
+                }
+                then()
+            } catch (e: Exception) {
+                setStatus("Whisper: ${e.message}")
+            } finally {
+                state = state.copy(whisperBusy = false)
+            }
+        }
     }
 
     fun stopListening() {
         speech.stop()
+        if (!state.hearOn) whisper.stop()
         partialJob?.cancel()
         state = state.copy(listening = false, level = 0f, partial = "", partialTranslation = "")
     }
@@ -234,6 +337,10 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
 
     override fun onPartial(text: String) {
         state = state.copy(partial = text)
+        if (whisper.isRunning) {
+            if (text.isEmpty()) state = state.copy(partialTranslation = "")
+            return
+        }
         if (state.engine != Engine.ON_DEVICE || !state.livePartials) return
         partialJob?.cancel()
         partialJob = viewModelScope.launch {
@@ -271,7 +378,7 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
                 state = state.copy(lines = state.lines.map {
                     if (it.id == id) it.copy(translated = translated, pending = false) else it
                 })
-                if (result.isSuccess && state.speak && from != to) {
+                if (result.isSuccess && state.speak && from != to && !state.hearOn) {
                     if (!speaker.speak(translated, to)) {
                         setStatus("Geen stem voor ${to.name} geïnstalleerd (Instellingen → Tekst-naar-spraak).")
                     }
@@ -315,10 +422,57 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
         }
     }
 
+    // ---------------------------------------------------------------- superhoren
+
+    fun headphones() = hearing.headphonesConnected()
+
+    fun startHearing(force: Boolean = false) {
+        stopListening()
+        stopAnimals()
+        if (!force && !hearing.headphonesConnected()) {
+            setStatus("Sluit eerst oortjes of een koptelefoon aan – anders gaat de luidspreker rondzingen.")
+            return
+        }
+        hearing.settings = state.hear
+        hearing.start()
+        state = state.copy(hearOn = true, status = "Superhoren aan – richt de achterkant van je toestel op het geluid.")
+        if (state.hearSubtitles) startHearingSubtitles()
+    }
+
+    private fun startHearingSubtitles() {
+        ensureWhisper {
+            if (!state.hearOn) return@ensureWhisper
+            whisper.start(candidates().map { it.code }, ownMic = false)
+            hearing.tap = { buf, n -> whisper.feed(buf, n) }
+        }
+    }
+
+    fun stopHearing() {
+        if (!state.hearOn && !hearing.isRunning) return
+        hearing.tap = null
+        hearing.stop()
+        if (!state.listening) whisper.stop()
+        state = state.copy(hearOn = false, hearInDb = -90f, hearGainDb = 0f, hearLimiting = false, partial = "")
+    }
+
+    fun setHear(f: (SuperHearing.Settings) -> SuperHearing.Settings) {
+        val wasRear = state.hear.rearMic
+        update { it.copy(hear = f(it.hear)) }
+        hearing.settings = state.hear
+        if (state.hearOn && wasRear != state.hear.rearMic) { stopHearing(); startHearing(force = true) }
+    }
+
+    fun setHearSubtitles(b: Boolean) {
+        update { it.copy(hearSubtitles = b) }
+        if (!state.hearOn) return
+        if (b) startHearingSubtitles() else { hearing.tap = null; whisper.stop() }
+    }
+
     // ---------------------------------------------------------------- animals
 
     fun startAnimals() {
         stopListening()
+        stopHearing()
         state = state.copy(animalListening = true, status = "Luisteren naar honden en katten…")
         animals.start(viewModelScope)
     }
@@ -369,6 +523,18 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
                 ?: d.expected,
             textSize = p.getFloat("textSize", d.textSize),
             speechRate = p.getFloat("speechRate", d.speechRate),
+            recognizer = runCatching { Recognizer.valueOf(p.getString("recognizer", d.recognizer.name)!!) }.getOrDefault(d.recognizer),
+            whisperModel = runCatching { WhisperModel.valueOf(p.getString("whisperModel", d.whisperModel.name)!!) }.getOrDefault(d.whisperModel),
+            hearSubtitles = p.getBoolean("hearSubtitles", d.hearSubtitles),
+            hear = SuperHearing.Settings(
+                maxGainDb = p.getFloat("hMaxGain", d.hear.maxGainDb),
+                targetDb = p.getFloat("hTarget", d.hear.targetDb),
+                ceilingDb = p.getFloat("hCeiling", d.hear.ceilingDb),
+                volume = p.getFloat("hVolume", d.hear.volume),
+                voiceBoost = p.getBoolean("hVoice", d.hear.voiceBoost),
+                noiseGate = p.getBoolean("hGate", d.hear.noiseGate),
+                rearMic = p.getBoolean("hRear", d.hear.rearMic),
+            ),
         )
     }
 
@@ -388,11 +554,24 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
             .putString("expected", s.expected.joinToString(",") { it.code })
             .putFloat("textSize", s.textSize)
             .putFloat("speechRate", s.speechRate)
+            .putString("recognizer", s.recognizer.name)
+            .putString("whisperModel", s.whisperModel.name)
+            .putBoolean("hearSubtitles", s.hearSubtitles)
+            .putFloat("hMaxGain", s.hear.maxGainDb)
+            .putFloat("hTarget", s.hear.targetDb)
+            .putFloat("hCeiling", s.hear.ceilingDb)
+            .putFloat("hVolume", s.hear.volume)
+            .putBoolean("hVoice", s.hear.voiceBoost)
+            .putBoolean("hGate", s.hear.noiseGate)
+            .putBoolean("hRear", s.hear.rearMic)
             .apply()
     }
 
     override fun onCleared() {
         speech.stop()
+        whisper.stop()
+        hearing.stop()
+        WhisperLib.release()
         animals.close()
         speaker.shutdown()
         mlkit.close()

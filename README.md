@@ -1,61 +1,150 @@
-# Universal Translator
+<p align="center">
+  <img src="android/app/src/main/res/drawable-nodpi/wapen.png" height="120" alt="Wapen van Endless">
+</p>
 
-Realtime tolk met spraakherkenning, taalherkenning, live ondertitels en voorlezen, plus een **dieren-sectie** die honden- en kattengeluiden "vertaalt".
+<h1 align="center">Universal Translator</h1>
 
-Drie versies, één repo:
+<p align="center">
+  <b>Realtime tolk · live ondertitels · voorlezen · Superhoren · honden &amp; katten "vertalen"</b><br>
+  Android-app (standalone, offline) · HTML-versie · Windows portable<br>
+  <i>Een Endless-productie</i>
+</p>
 
-| Versie | Waar | Spraak → tekst | Vertalen | Taal automatisch herkennen |
+<p align="center">
+  <a href="https://github.com/Endless1977/Universal-Translator/releases/tag/latest"><b>⬇ Download de laatste versie</b></a>
+  &nbsp;·&nbsp; <a href="#installeren">Installeren</a>
+  &nbsp;·&nbsp; <a href="#functies">Functies</a>
+  &nbsp;·&nbsp; <a href="#ollama-op-de-pc">Ollama</a>
+</p>
+
+---
+
+## Screenshots
+
+### Android
+
+| Vertalen (gesprek) | Superhoren | Dieren | Credits |
+|---|---|---|---|
+| <img src="docs/screenshots/android-vertalen.png" width="200"> | <img src="docs/screenshots/android-superhoren.png" width="200"> | <img src="docs/screenshots/android-dieren.png" width="200"> | <img src="docs/screenshots/android-credits.png" width="200"> |
+
+### HTML / Windows
+
+| Start | Gesprek met live ondertitels | Superhoren | Dieren | Credits (klik op het wapen) |
 |---|---|---|---|---|
-| **Android-app** (`android/`) | telefoon, standalone | Android spraakherkenning (offline als het taalpakket er is) | **op het toestel** (Google ML Kit, offline) of je pc via Ollama | ✅ Android 14+ (uit de spraak), daaronder op basis van de tekst |
-| **HTML** (`index.html`) | Chrome / Edge, ook GitHub Pages | Web Speech API | Chrome-ingebouwde vertaler (offline), Ollama of online (MyMemory) | kies "Ik spreek / Ander spreekt" |
-| **Windows portable** (`windows/`) | één `.exe`, geen installatie | zoals HTML | zoals HTML, Ollama zonder CORS-instellingen | zoals HTML |
+| <img src="docs/screenshots/web-start.png" width="170"> | <img src="docs/screenshots/web-vertalen.png" width="170"> | <img src="docs/screenshots/web-superhoren.png" width="170"> | <img src="docs/screenshots/web-dieren.png" width="170"> | <img src="docs/screenshots/web-credits.png" width="170"> |
 
-## Downloaden
+<img src="docs/screenshots/windows-vertalen.png" width="720" alt="Windows-versie">
 
-Elke push naar `main` bouwt alles automatisch (GitHub Actions) en zet het in de release **latest**:
+> De screenshots tonen voorbeeldinhoud. De Android-screenshots worden automatisch gemaakt in een Android-emulator op GitHub (workflow *Android screenshots*).
 
-- 📱 `UniversalTranslator.apk` – op je telefoon openen en installeren (toestaan: "installeren uit onbekende bron")
-- 🪟 `UniversalTranslator.exe` – dubbelklikken, opent in een eigen venster
-- 🌐 `index.html` – of via GitHub Pages: Settings → Pages → Branch `main` / root → `https://endless1977.github.io/Universal-Translator/`
+---
+
+## Wat is het?
+
+Universal Translator is een tolk voor in je broekzak. Iemand praat, en jij ziet direct de vertaling als ondertitel. Als je wilt, wordt die ook voorgelezen. In **gespreksmodus** hoort de app zelf wie er praat (jij in het Nederlands, de ander in het Engels) en vertaalt hij steeds de andere kant op. De ondertitelmodus op volledig scherm zet de bovenste helft op z'n kop, zodat degene tegenover je mee kan lezen.
+
+Daarnaast:
+- **🎧 Superhoren**: richt je telefoon op een gesprek verderop en luister mee via je oortjes. Zachte stemmen worden versterkt, harde knallen worden begrensd (gehoorbescherming).
+- **🐾 Dieren**: herkent blaffen, grommen, janken, miauwen, spinnen, blazen… en vertelt wat je hond of kat waarschijnlijk bedoelt.
 
 ## Functies
 
-- **Eenrichting**: iemand praat (bijv. Engels, of *Automatisch herkennen*), jij leest/hoort Nederlands.
-- **Gesprek**: twee talen heen en weer. De app herkent wie er praat (Android 14+) of je tikt *Ik / Ander*.
-- **Live ondertitels** terwijl er nog gepraat wordt, en een **ondertitelmodus** op volledig scherm. In gespreksmodus staat de bovenste helft op z'n kop, zodat degene tegenover je mee kan lezen.
-- **Voorlezen** van de vertaling (TTS). De microfoon pauzeert zolang de app zelf praat.
-- Tik op een ondertitel om hem opnieuw te laten voorlezen.
-- 30 talen.
+### 🌐 Vertalen
+| | |
+|---|---|
+| **Talen** | 30 talen, waaronder Nederlands, Engels, Duits, Frans, Spaans, Pools, Turks, Arabisch, Oekraïens, Chinees, Japans |
+| **Eenrichting** | iemand praat (taal vast of *automatisch herkennen*), jij leest/hoort jouw taal |
+| **Gesprek** | twee talen heen en weer; de app herkent per zin wie er praat. Tik *Ik spreek* / *Ander spreekt* om iemand vast te zetten |
+| **Taalherkenning** | **Whisper** (whisper.cpp) luistert naar het geluid zelf en kiest per zin tussen jouw talen. Werkt offline en op elke Android-versie |
+| **Vertaling** | op het toestel (Google ML Kit, offline na één download), of via jouw eigen pc met Ollama |
+| **Ondertitels** | live tijdens het praten, plus een ondertitelmodus op volledig scherm (gesprek: bovenste helft op z'n kop) |
+| **Voorlezen** | vertaling hardop; de microfoon pauzeert zolang de app zelf praat |
+
+### 🎧 Superhoren (gehoorbescherming)
+De microfoon neemt maximaal op; jij hoort het op een veilig niveau:
+
+```
+microfoon → hoog-doorlaat 120 Hz → stemmen naar voren (2,5 kHz) → ruispoort
+          → automatische versterking (max. instelbaar, tot +40 dB)
+          → begrenzer + harde grens op het plafond → volume → oortjes
+```
+
+- **Plafond**: instelbaar van −30 tot −6 dB. Wat er ook binnenkomt (een klap, een toeter), het geluid in je oortjes komt **nooit** boven dat niveau.
+- **Richten**: op Android wordt de microfoon achterop gebruikt (bij de camera), dus je richt met de achterkant. Op de pc kun je een (richt)microfoon kiezen.
+- **Ondertitels + vertaling** van wat je hoort: een gesprek op afstand volgen, ook in een andere taal.
+- Werkt alleen met oortjes of een koptelefoon (anders gaat de luidspreker rondzingen). Met draad is het direct, bij Bluetooth zit er wat vertraging in.
 
 ### 🐾 Dieren
+Google's **YAMNet**-geluidsmodel (521 geluidssoorten) herkent:
 
-Herkent met Google's **YAMNet**-geluidsmodel (521 geluidsklassen, draait offline/in de browser):
-blaffen, keffen, janken, grommen, piepen (hond) en miauwen, spinnen, blazen, krols gekrijs (kat).
-Daarna laat de app zien wat zo'n geluid volgens gedragsonderzoek meestal betekent, met een tip erbij. Het telt ook mee hoe vaak het geluid klinkt: veel blaffen achter elkaar = "Alarm!", aanhoudend miauwen = "Nu!".
+| Hond 🐕 | Kat 🐈 |
+|---|---|
+| blaffen (los, herhaald, alarm), keffen, janken/huilen, grommen, piepen | miauwen (los, aanhoudend), spinnen, blazen, krols gekrijs |
 
-> Eerlijk is eerlijk: niemand kan dieren letterlijk vertalen. Dit is een interpretatie op basis van het soort geluid. Lichaamstaal (staart, oren, houding) blijft minstens zo belangrijk.
+Per geluid laat de app zien wat het volgens gedragsonderzoek meestal betekent, met een tip erbij. Hij telt ook mee hoe vaak het klinkt: veel blaffen achter elkaar = *"Alarm! Er is iets of iemand – kom kijken!"*.
+> Eerlijk is eerlijk: niemand kan dieren letterlijk vertalen. Dit is een interpretatie op basis van het soort geluid. Lichaamstaal blijft minstens zo belangrijk.
+
+### 🛡 Wapen & credits
+Tik op het wapen linksboven voor de credits.
+
+---
+
+## Drie versies
+
+| | 📱 Android | 🌐 HTML | 🪟 Windows portable |
+|---|---|---|---|
+| Installatie | APK | niets (browser) | één `.exe`, geen installatie |
+| Spraak → tekst | Whisper (offline) of Android | Chrome/Edge (online) | Chrome/Edge (online) |
+| Taal automatisch herkennen | ✅ Whisper | ➖ kies *Ik / Ander* | ➖ kies *Ik / Ander* |
+| Vertalen | ML Kit (offline) of Ollama | Chrome-vertaler (offline), Ollama of online | idem, Ollama zonder extra instellingen |
+| Superhoren | ✅ | ✅ | ✅ |
+| Dieren | ✅ offline | ✅ | ✅ |
+
+## Installeren
+
+Elke wijziging bouwt automatisch een nieuwe [**release “latest”**](https://github.com/Endless1977/Universal-Translator/releases/tag/latest):
+
+- 📱 **`UniversalTranslator.apk`**: openen op je telefoon of tablet en installeren (toestaan: *installeren uit onbekende bron*). Android 8 of hoger.
+  De eerste keer dat de taalherkenning nodig is, downloadt de app het Whisper-model (standaard 57 MB, instelbaar: tiny 31 MB / small 181 MB).
+- 🪟 **`UniversalTranslator.exe`**: dubbelklikken. Opent in een eigen Chrome- of Edge-venster.
+- 🌐 **HTML**: open `index.html` in Chrome/Edge, of zet GitHub Pages aan (*Settings → Pages → main / root*) → `https://endless1977.github.io/Universal-Translator/`.
 
 ## Ollama op de pc
 
-1. Installeer een model, bijvoorbeeld `ollama pull gemma3:4b` (snel) of `qwen2.5:7b` (beter, past in 8 GB VRAM).
-2. **Windows-exe**: werkt direct met Ollama op dezelfde pc. Ander adres? Start met `UniversalTranslator.exe --ollama 192.168.1.20:11434`.
-3. **Android → pc**: laat Ollama op het netwerk luisteren: Windows-omgevingsvariabele `OLLAMA_HOST=0.0.0.0`, Ollama herstarten, poort 11434 openzetten in de firewall. Vul in de app het IP van je pc in (Instellingen → PC via Ollama → Verbinding testen).
+1. `ollama pull gemma3:4b` (snel) of `ollama pull qwen2.5:7b` (beter; past in 8 GB VRAM).
+2. **Windows-exe**: werkt meteen met Ollama op dezelfde pc. Ander adres: `UniversalTranslator.exe --ollama 192.168.1.20:11434`.
+3. **Telefoon → pc**: zet op de pc de omgevingsvariabele `OLLAMA_HOST=0.0.0.0`, herstart Ollama en open poort 11434 in de Windows-firewall. Vul in de app *Instellingen → PC via Ollama* het IP van je pc in en tik *Verbinding testen*.
 4. **HTML vanaf GitHub Pages**: zet daarnaast `OLLAMA_ORIGINS=*`.
 
-## Windows-exe opties
-
+### Windows-exe opties
 ```
 UniversalTranslator.exe [--ollama URL] [--port 8765] [--browser auto|chrome|edge|default|none]
 ```
-Opent bij voorkeur Chrome (die heeft de offline vertaler), anders Edge. Het browserprofiel (en dus de microfoontoestemming) staat in `UniversalTranslator-data\` naast de exe, dus alles blijft portable.
+Het browserprofiel (en dus de microfoontoestemming) staat in `UniversalTranslator-data\` naast de exe. Alles blijft portable.
 
-## Zelf bouwen
+---
 
-- Android: `android/` openen in Android Studio. Zet eerst `yamnet.tflite` in `android/app/src/main/assets/` (zie de URL in `.github/workflows/build.yml`).
-- Windows: `cd windows && mkdir web && copy ..\index.html web\ && go build -ldflags "-H=windowsgui" -o UniversalTranslator.exe .`
+## Techniek
 
-## Bekende beperkingen
+```
+android/      Kotlin + Jetpack Compose
+  ├ SpeechEngine.kt       Android-spraakherkenning (live tekst)
+  ├ Whisper.kt + cpp/     whisper.cpp via JNI: taal kiezen tussen jouw talen + transcriptie, eigen stemdetectie
+  ├ Translators.kt        ML Kit (offline) en Ollama
+  ├ SuperHearing.kt       AudioRecord → DSP (filters, AGC, begrenzer) → AudioTrack
+  ├ Animals.kt            YAMNet (TensorFlow Lite) + betekenissen
+  └ Ui.kt                 neon/glass-interface, hologram-wereldbol, credits
+index.html    HTML-versie (Web Speech, Translator API, Web Audio, MediaPipe)
+windows/      Go: embedt index.html, lokale server, Ollama-proxy, opent app-venster
+```
 
-- Spraakherkenning op Android gebruikt de spraakdienst van Google. Offline herkenning werkt alleen als het offline taalpakket geïnstalleerd is (Instellingen → Google → Spraak). Anders schakelt de app automatisch over op online herkenning.
-- Sommige toestellen geven een piepje bij elke nieuwe zin. Dat komt van de Google-spraakdienst.
-- In de browser/exe is spraakherkenning online (Chrome/Edge-dienst).
+### Zelf bouwen
+- **Android**: clone whisper.cpp in `android/app/src/main/cpp/whisper.cpp` (tag in de workflow), zet `yamnet.tflite` in `android/app/src/main/assets/` en open `android/` in Android Studio.
+- **Windows**: `cd windows && mkdir web && copy ..\index.html web\ && go build -ldflags "-H=windowsgui" -o UniversalTranslator.exe .`
+- **Vaste ondertekening** (zodat updates over de oude versie installeren): voeg de repo-secrets `UT_KEYSTORE_B64` (base64 van een `.jks` met alias `universaltranslator`) en `UT_KEYSTORE_PASSWORD` toe. Zonder deze secrets wordt met een tijdelijke sleutel ondertekend.
+
+## Credits
+
+**Een Endless-productie**: idee &amp; ontwerp door Joris Zuijdervliet (Endless).
+
+Met dank aan: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) · Whisper-modellen van OpenAI (MIT) · Google ML Kit · YAMNet &amp; MediaPipe/TensorFlow Lite (Apache 2.0) · [Ollama](https://ollama.com) (MIT) · MyMemory · Jetpack Compose. Code geschreven met Claude (Anthropic).

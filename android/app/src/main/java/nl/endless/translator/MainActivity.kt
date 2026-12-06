@@ -43,38 +43,53 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { AppTheme { App() } }
+        // Extras used by the screenshot workflow: tab=translate|hearing|animals, demo=true, credits=true
+        val startTab = when (intent?.getStringExtra("tab")) {
+            "hearing" -> Tab.HEARING; "animals" -> Tab.ANIMALS; else -> null
+        }
+        val demo = intent?.getBooleanExtra("demo", false) == true
+        val credits = intent?.getBooleanExtra("credits", false) == true
+        setContent { AppTheme { App(startTab = startTab, demo = demo, startCredits = credits) } }
     }
 }
 
-private val Accent = Color(0xFF4FC3F7)
-private val Accent2 = Color(0xFFFFB74D)
+private val Accent = Neon.Cyan
+private val Accent2 = Neon.Orange
 
 @Composable
 fun AppTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Accent,
+            primary = Neon.Cyan,
             onPrimary = Color(0xFF001F2A),
-            secondary = Accent2,
-            background = Color(0xFF0B0F14),
-            surface = Color(0xFF0B0F14),
-            surfaceVariant = Color(0xFF16202B),
-            surfaceContainer = Color(0xFF121A23),
-            surfaceContainerHigh = Color(0xFF16202B),
-            surfaceContainerLow = Color(0xFF0F161E),
+            secondary = Neon.Orange,
+            background = Neon.Bg0,
+            surface = Neon.Bg0,
+            onSurface = Neon.Text,
+            surfaceVariant = Neon.Glass,
+            surfaceContainer = Neon.Glass,
+            surfaceContainerHigh = Color(0xFF10223A),
+            surfaceContainerHighest = Color(0xFF132843),
+            surfaceContainerLow = Neon.Glass2,
+            outline = Neon.Cyan.copy(alpha = 0.4f),
         ),
         content = content,
     )
 }
 
 @Composable
-fun App(vm: TranslatorViewModel = viewModel()) {
+fun App(vm: TranslatorViewModel = viewModel(), startTab: Tab? = null, demo: Boolean = false, startCredits: Boolean = false) {
     val s = vm.state
     val ctx = LocalContext.current
     var showSettings by remember { mutableStateOf(false) }
+    var showCredits by remember { mutableStateOf(startCredits) }
     var subtitleMode by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    LaunchedEffect(Unit) {
+        startTab?.let { vm.setTab(it) }
+        if (demo) vm.loadDemo()
+    }
 
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) pendingAction?.invoke() else vm.setStatus("Microfoon-toestemming is nodig.")
@@ -92,10 +107,11 @@ fun App(vm: TranslatorViewModel = viewModel()) {
 
     val toggleMic = { if (s.listening) vm.stopListening() else withMic { vm.startListening() } }
     val toggleAnimals = { if (s.animalListening) vm.stopAnimals() else withMic { vm.startAnimals() } }
+    val toggleHearing = { if (s.hearOn) vm.stopHearing() else withMic { vm.startHearing() } }
 
     val view = LocalView.current
-    DisposableEffect(s.listening || s.animalListening) {
-        view.keepScreenOn = s.listening || s.animalListening
+    DisposableEffect(s.listening || s.animalListening || s.hearOn) {
+        view.keepScreenOn = s.listening || s.animalListening || s.hearOn
         onDispose { view.keepScreenOn = false }
     }
 
@@ -105,137 +121,154 @@ fun App(vm: TranslatorViewModel = viewModel()) {
         return
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Universal Translator", fontWeight = FontWeight.Bold) },
-                actions = {
-                    if (s.tab == Tab.TRANSLATE) {
-                        IconButton(onClick = { vm.clearLines() }) { Icon(Icons.Filled.DeleteSweep, "Wissen") }
-                        IconButton(onClick = { subtitleMode = true }) { Icon(Icons.Filled.Fullscreen, "Ondertitelmodus") }
-                    } else {
-                        IconButton(onClick = { vm.clearAnimals() }) { Icon(Icons.Filled.DeleteSweep, "Wissen") }
-                    }
-                    IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.Settings, "Instellingen") }
-                },
-            )
-        },
-        bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = s.tab == Tab.TRANSLATE, onClick = { vm.setTab(Tab.TRANSLATE) },
-                    icon = { Icon(Icons.Filled.Translate, null) }, label = { Text("Vertalen") },
-                )
-                NavigationBarItem(
-                    selected = s.tab == Tab.ANIMALS, onClick = { vm.setTab(Tab.ANIMALS) },
-                    icon = { Icon(Icons.Filled.Pets, null) }, label = { Text("Dieren") },
-                )
-            }
-        },
-        floatingActionButton = {
-            val on = if (s.tab == Tab.TRANSLATE) s.listening else s.animalListening
-            LargeFloatingActionButton(
-                onClick = if (s.tab == Tab.TRANSLATE) toggleMic else toggleAnimals,
-                containerColor = if (on) Color(0xFFE53935) else MaterialTheme.colorScheme.primary,
-            ) {
-                Icon(if (on) Icons.Filled.Stop else Icons.Filled.Mic, if (on) "Stop" else "Start", Modifier.size(36.dp))
-            }
-        },
-    ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            if (s.tab == Tab.TRANSLATE) {
-                Controls(s, vm)
-                if (s.listening) {
-                    LinearProgressIndicator(progress = { s.level }, Modifier.fillMaxWidth().height(3.dp))
+    val active = when (s.tab) { Tab.TRANSLATE -> s.listening; Tab.HEARING -> s.hearOn; Tab.ANIMALS -> s.animalListening }
+    val level = when (s.tab) {
+        Tab.HEARING -> ((s.hearInDb + 70f) / 70f).coerceIn(0f, 1f)
+        else -> s.level
+    }
+
+    Box(Modifier.fillMaxSize().neonBackground()) {
+        Column(Modifier.fillMaxSize()) {
+            Header(onCrest = { showCredits = true }) {
+                if (s.tab != Tab.ANIMALS) {
+                    IconButton(onClick = { subtitleMode = true }) { Icon(Icons.Filled.Fullscreen, "Ondertitelmodus", tint = Neon.Cyan) }
                 }
-                SubtitleList(s, vm, Modifier.weight(1f))
-            } else {
-                AnimalScreen(s, vm, Modifier.weight(1f))
+                IconButton(onClick = { if (s.tab == Tab.ANIMALS) vm.clearAnimals() else vm.clearLines() }) {
+                    Icon(Icons.Filled.DeleteSweep, "Wissen", tint = Neon.Cyan)
+                }
+                IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.Settings, "Instellingen", tint = Neon.Cyan) }
             }
-            if (s.status.isNotBlank()) {
-                Text(
-                    s.status,
-                    Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(10.dp),
-                    style = MaterialTheme.typography.bodySmall,
-                )
+            NeonTabs(
+                listOf(
+                    TabItem(Tab.TRANSLATE, "Vertalen", Icons.Filled.Translate),
+                    TabItem(Tab.HEARING, "Superhoren", Icons.Filled.Hearing),
+                    TabItem(Tab.ANIMALS, "Dieren", Icons.Filled.Pets),
+                ),
+                s.tab, vm::setTab,
+            )
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (s.tab) {
+                    Tab.TRANSLATE -> Column(Modifier.fillMaxSize()) {
+                        Controls(s, vm)
+                        Box(
+                            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                                .glass(20.dp).hudCorners()
+                        ) { SubtitleList(s, vm, Modifier.fillMaxSize()) }
+                    }
+                    Tab.HEARING -> HearingScreen(s, vm, Modifier.fillMaxSize())
+                    Tab.ANIMALS -> AnimalScreen(s, vm, Modifier.fillMaxSize())
+                }
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 2.dp)) {
+                    GlowMic(
+                        active = active,
+                        idleIcon = if (s.tab == Tab.HEARING) Icons.Filled.Hearing else Icons.Filled.Mic,
+                        onClick = when (s.tab) { Tab.TRANSLATE -> toggleMic; Tab.HEARING -> toggleHearing; Tab.ANIMALS -> toggleAnimals },
+                    )
+                }
             }
+            StatusStrip(s.status, level, active)
         }
     }
 
     if (showSettings) SettingsSheet(s, vm) { showSettings = false }
+    if (showCredits) CreditsDialog { showCredits = false }
 }
 
 // ------------------------------------------------------------------------ translate tab
 
 @Composable
 private fun Controls(s: UiState, vm: TranslatorViewModel) {
-    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    val conv = s.mode == Mode.CONVERSATION
+    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val conv = s.mode == Mode.CONVERSATION
-            LanguagePicker(
-                label = if (conv) "Hun taal" else "Van",
+            LanguagePanel(
+                label = if (conv) "Hun taal" else "Uit taal",
                 value = if (conv) s.convSource else s.source,
                 includeAuto = !conv,
                 onPick = vm::setSource,
                 modifier = Modifier.weight(1f),
             )
-            IconButton(onClick = vm::swap, enabled = s.source != Languages.AUTO) {
-                Icon(Icons.Filled.SwapHoriz, "Omdraaien")
-            }
-            LanguagePicker(
-                label = if (conv) "Mijn taal" else "Naar",
+            Box(
+                Modifier.padding(horizontal = 6.dp).size(40.dp).glass(20.dp)
+                    .clickable(enabled = s.source != Languages.AUTO, onClick = vm::swap),
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.Filled.SwapHoriz, "Omdraaien", tint = Neon.Cyan) }
+            LanguagePanel(
+                label = if (conv) "Mijn taal" else "Naar taal",
                 value = s.target,
                 includeAuto = false,
                 onPick = vm::setTarget,
                 modifier = Modifier.weight(1f),
             )
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(s.mode == Mode.ONE_WAY, { vm.setMode(Mode.ONE_WAY) }, { Text("Eenrichting") })
-            FilterChip(s.mode == Mode.CONVERSATION, { vm.setMode(Mode.CONVERSATION) }, { Text("Gesprek") })
-            FilterChip(s.engine == Engine.ON_DEVICE, { vm.setEngine(Engine.ON_DEVICE) }, { Text("Op toestel") })
-            FilterChip(s.engine == Engine.OLLAMA, { vm.setEngine(Engine.OLLAMA) }, { Text("PC (Ollama)") })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            NeonChip("Eenrichting", s.mode == Mode.ONE_WAY) { vm.setMode(Mode.ONE_WAY) }
+            NeonChip("Gesprek", s.mode == Mode.CONVERSATION) { vm.setMode(Mode.CONVERSATION) }
+            NeonChip("Op toestel", s.engine == Engine.ON_DEVICE) { vm.setEngine(Engine.ON_DEVICE) }
+            NeonChip("PC (Ollama)", s.engine == Engine.OLLAMA) { vm.setEngine(Engine.OLLAMA) }
+            NeonChip("🔊 Voorlezen", s.speak, Neon.Orange) { vm.setSpeak(!s.speak) }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.RecordVoiceOver, null, tint = MaterialTheme.colorScheme.secondary)
-            Spacer(Modifier.width(6.dp))
-            Text("Voorlezen", Modifier.weight(1f))
-            Switch(checked = s.speak, onCheckedChange = vm::setSpeak)
-        }
-        if (s.mode == Mode.CONVERSATION) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Wie spreekt:", style = MaterialTheme.typography.labelMedium)
-                FilterChip(s.side == Side.AUTO, { vm.setSide(Side.AUTO) }, { Text("Auto") })
-                FilterChip(s.side == Side.MINE, { vm.setSide(Side.MINE) }, { Text("Ik") })
-                FilterChip(s.side == Side.THEIRS, { vm.setSide(Side.THEIRS) }, { Text("Ander") })
+        if (conv) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TalkButton("Ik spreek", s.target, s.side == Side.MINE, s.listening, Modifier.weight(1f)) {
+                    vm.setSide(if (s.side == Side.MINE) Side.AUTO else Side.MINE)
+                }
+                TalkButton("Ander spreekt", s.convSource, s.side == Side.THEIRS, s.listening, Modifier.weight(1f)) {
+                    vm.setSide(if (s.side == Side.THEIRS) Side.AUTO else Side.THEIRS)
+                }
             }
         }
-        val auto = (s.mode == Mode.ONE_WAY && s.source == Languages.AUTO) || (s.mode == Mode.CONVERSATION && s.side == Side.AUTO)
+        val auto = (s.mode == Mode.ONE_WAY && s.source == Languages.AUTO) || (conv && s.side == Side.AUTO)
         if (auto) {
+            val how = if (s.recognizer == Recognizer.WHISPER && WhisperLib.available) "Whisper (offline)"
+                else if (Build.VERSION.SDK_INT >= 34) "Android" else "tekst-gok – zet Whisper aan in Instellingen"
             Text(
-                "Herkend: ${s.detected?.name ?: "–"}" +
-                    if (Build.VERSION.SDK_INT < 34) "  (spraak-taaldetectie vanaf Android 14; daaronder gokt de app op basis van de tekst)" else "",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
+                "AUTO · herkend: ${s.detected?.let { it.flag + " " + it.name } ?: "–"} · $how" +
+                    if (conv) "   (tik een knop om iemand vast te zetten)" else "",
+                fontSize = 12.sp, color = Neon.Cyan,
             )
         }
     }
 }
 
 @Composable
-private fun LanguagePicker(label: String, value: Lang, includeAuto: Boolean, onPick: (Lang) -> Unit, modifier: Modifier) {
-    var open by remember { mutableStateOf(false) }
-    Box(modifier) {
-        OutlinedButton(onClick = { open = true }, Modifier.fillMaxWidth(), contentPadding = PaddingValues(10.dp, 6.dp)) {
-            Column(Modifier.fillMaxWidth()) {
-                Text(label, style = MaterialTheme.typography.labelSmall)
-                Text(value.name, maxLines = 1, fontWeight = FontWeight.SemiBold)
-            }
+private fun TalkButton(label: String, lang: Lang, selected: Boolean, listening: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val color = if (selected) Neon.Orange else Neon.Cyan
+    Row(
+        modifier.glass(16.dp, edge = color, active = selected).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Mic, null, tint = color, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(6.dp))
+        Column(Modifier.weight(1f)) {
+            Text(label, color = if (selected) Neon.Orange else Neon.Text, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+            Text("${lang.flag} ${lang.name}", color = Neon.Dim, fontSize = 12.sp, maxLines = 1)
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 440.dp)) {
-            val items = if (includeAuto) listOf(Languages.AUTO) + Languages.all else Languages.all
-            items.forEach { l ->
-                DropdownMenuItem(text = { Text(l.name) }, onClick = { onPick(l); open = false })
+        if (selected) Equalizer(listening)
+    }
+}
+
+@Composable
+private fun LanguagePanel(label: String, value: Lang, includeAuto: Boolean, onPick: (Lang) -> Unit, modifier: Modifier) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier.glass(18.dp).padding(10.dp)) {
+        Text(label, color = Neon.Dim, fontSize = 12.sp)
+        Spacer(Modifier.height(6.dp))
+        Box {
+            Row(
+                Modifier.fillMaxWidth().glass(12.dp).clickable { open = true }.padding(horizontal = 10.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(value.flag, fontSize = 18.sp)
+                Spacer(Modifier.width(6.dp))
+                Text(value.name, Modifier.weight(1f), color = Neon.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
+                Icon(Icons.Filled.KeyboardArrowDown, null, tint = Neon.Cyan)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 440.dp)) {
+                val items = if (includeAuto) listOf(Languages.AUTO) + Languages.all else Languages.all
+                items.forEach { l ->
+                    DropdownMenuItem(text = { Text("${l.flag}  ${l.name}") }, onClick = { onPick(l); open = false })
+                }
             }
         }
     }
@@ -249,37 +282,37 @@ private fun SubtitleList(s: UiState, vm: TranslatorViewModel, modifier: Modifier
         if (count > 0) listState.animateScrollToItem(count - 1)
     }
     if (count == 0) {
-        Box(modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-            Text(
-                "Druk op de microfoon en begin te praten.\nDe vertaling verschijnt hier als ondertitel.",
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-            )
-        }
+        EmptyState(
+            "Druk op de microfoon en begin te praten.",
+            "De vertaling verschijnt hier als ondertitel.",
+            modifier.padding(16.dp),
+        )
         return
     }
     LazyColumn(
         modifier.fillMaxWidth(),
         state = listState,
-        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 110.dp),
+        contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 120.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(s.lines, key = { it.id }) { line ->
-            Card(Modifier.fillMaxWidth().clickable { vm.speakLine(line) }) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("${line.from.name} → ${line.to.name}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    Text(line.original, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f))
-                    Spacer(Modifier.height(4.dp))
-                    Text(if (line.pending) "…" else line.translated, fontSize = s.textSize.sp, lineHeight = (s.textSize * 1.25f).sp, fontWeight = FontWeight.SemiBold)
-                }
+            Column(Modifier.fillMaxWidth().glass(14.dp, edge = Neon.Blue).clickable { vm.speakLine(line) }.padding(12.dp)) {
+                Text("${line.from.flag} ${line.from.name}  →  ${line.to.flag} ${line.to.name}", fontSize = 11.sp, color = Neon.Cyan)
+                Text(line.original, fontSize = 14.sp, color = Neon.Dim)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    if (line.pending) "…" else line.translated,
+                    fontSize = s.textSize.sp, lineHeight = (s.textSize * 1.25f).sp,
+                    fontWeight = FontWeight.SemiBold, color = Neon.Text,
+                )
             }
         }
         if (s.partial.isNotEmpty()) {
             item(key = "partial") {
                 Column(Modifier.fillMaxWidth().padding(12.dp)) {
-                    Text(s.partial, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f))
+                    Text(s.partial, fontSize = 14.sp, color = Neon.Dim)
                     if (s.partialTranslation.isNotEmpty()) {
-                        Text(s.partialTranslation, fontSize = s.textSize.sp, lineHeight = (s.textSize * 1.25f).sp, color = MaterialTheme.colorScheme.secondary)
+                        Text(s.partialTranslation, fontSize = s.textSize.sp, lineHeight = (s.textSize * 1.25f).sp, color = Neon.Orange)
                     }
                 }
             }
@@ -345,6 +378,84 @@ private fun SubtitlePane(texts: List<String>, size: Float, modifier: Modifier) {
     }
 }
 
+// ------------------------------------------------------------------------ superhoren tab
+
+@Composable
+private fun HearingScreen(s: UiState, vm: TranslatorViewModel, modifier: Modifier) {
+    val h = s.hear
+    var headphones by remember { mutableStateOf(vm.headphones()) }
+    LaunchedEffect(s.hearOn) { headphones = vm.headphones() }
+    Column(modifier.fillMaxWidth()) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).glass(20.dp).hudCorners()
+                .then(if (s.hearSubtitles) Modifier.heightIn(max = 360.dp) else Modifier)
+                .verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                if (headphones) "🎧 Oortjes aangesloten" else "⚠ Geen oortjes gevonden – sluit oortjes/koptelefoon aan",
+                color = if (headphones) MaterialTheme.colorScheme.primary else Color(0xFFFFB74D),
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                "Richt de achterkant van je toestel op wat je wilt horen. Zachte geluiden worden versterkt; " +
+                    "harde geluiden worden altijd begrensd tot het plafond (gehoorbescherming). Bluetooth-oortjes hebben wat vertraging, met draad is direct.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+            )
+            // meters
+            MeterRow("Ingang", ((s.hearInDb + 70f) / 70f).coerceIn(0f, 1f), "${s.hearInDb.toInt()} dB", Accent)
+            MeterRow("Versterking", ((s.hearGainDb + 10f) / 50f).coerceIn(0f, 1f), "${s.hearGainDb.toInt()} dB", Accent2)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(14.dp).background(
+                        if (s.hearOn && s.hearLimiting) Color(0xFFE53935) else Color(0xFF2E3A46),
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                    )
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(if (s.hearLimiting) "Begrenzer actief – hard geluid getemd" else "Begrenzer paraat", style = MaterialTheme.typography.bodySmall)
+            }
+
+            Text("Maximale versterking: ${h.maxGainDb.toInt()} dB", style = MaterialTheme.typography.labelLarge)
+            Slider(h.maxGainDb, { v -> vm.setHear { it.copy(maxGainDb = v) } }, valueRange = 0f..40f)
+            Text("Plafond (gehoorbescherming): ${h.ceilingDb.toInt()} dB", style = MaterialTheme.typography.labelLarge)
+            Slider(h.ceilingDb, { v -> vm.setHear { it.copy(ceilingDb = v) } }, valueRange = -30f..-6f)
+            Text("Volume: ${(h.volume * 100).toInt()}%", style = MaterialTheme.typography.labelLarge)
+            Slider(h.volume, { v -> vm.setHear { it.copy(volume = v) } }, valueRange = 0.05f..1f)
+
+            SwitchRow("Stemmen naar voren halen", h.voiceBoost) { b -> vm.setHear { it.copy(voiceBoost = b) } }
+            SwitchRow("Ruisonderdrukking (gate)", h.noiseGate) { b -> vm.setHear { it.copy(noiseGate = b) } }
+            SwitchRow("Achterste microfoon (richten)", h.rearMic) { b -> vm.setHear { it.copy(rearMic = b) } }
+            SwitchRow("Ondertitels + vertaling (Whisper)", s.hearSubtitles, vm::setHearSubtitles)
+            if (s.hearSubtitles) {
+                Text(
+                    "Talen en vertaalrichting komen van het tabblad Vertalen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                )
+            }
+            if (!headphones && !s.hearOn) {
+                TextButton(onClick = { vm.startHearing(force = true) }) { Text("Toch starten zonder oortjes (op eigen risico)") }
+            }
+            if (!s.hearSubtitles) Spacer(Modifier.height(90.dp))
+        }
+        if (s.hearSubtitles) {
+            HorizontalDivider()
+            SubtitleList(s, vm, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun MeterRow(label: String, value: Float, text: String, color: Color) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.width(96.dp), style = MaterialTheme.typography.bodySmall)
+        LinearProgressIndicator(progress = { value }, Modifier.weight(1f).height(8.dp), color = color)
+        Text(text, Modifier.width(60.dp), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
+    }
+}
+
 // ------------------------------------------------------------------------ animals tab
 
 @Composable
@@ -365,7 +476,7 @@ private fun AnimalScreen(s: UiState, vm: TranslatorViewModel, modifier: Modifier
         Spacer(Modifier.height(8.dp))
 
         val now = s.animalNow
-        Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+        Box(Modifier.fillMaxWidth().glass(20.dp, edge = Neon.Orange, active = s.animalNow != null).hudCorners(Neon.Orange)) {
             Column(Modifier.padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (now == null) {
                     Text(if (s.animalListening) "👂" else "🐾", fontSize = 54.sp)
@@ -422,6 +533,28 @@ private fun SettingsSheet(s: UiState, vm: TranslatorViewModel, onDismiss: () -> 
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Instellingen", style = MaterialTheme.typography.titleLarge)
+
+            Section("Taalherkenning (wie praat er?)")
+            Text(
+                "Whisper luistert naar het geluid zelf en kiest per zin tussen jouw talen – werkt offline en op elke Android-versie. " +
+                    "Android-herkenning geeft live tekst tijdens het praten, maar herkent de taal alleen op sommige Android 14+ toestellen.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(s.recognizer == Recognizer.WHISPER, { vm.setRecognizer(Recognizer.WHISPER) }, { Text("Whisper (aanbevolen)") })
+                FilterChip(s.recognizer == Recognizer.ANDROID, { vm.setRecognizer(Recognizer.ANDROID) }, { Text("Android (live)") })
+            }
+            if (s.recognizer == Recognizer.WHISPER) {
+                Text("Whisper-model:", style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    WhisperModel.entries.forEach { m ->
+                        val have = vm.whisperDownloaded(m)
+                        FilterChip(s.whisperModel == m, { vm.setWhisperModel(m) }, { Text("${m.label} · ${m.sizeMb} MB" + if (have) " ✓" else "") })
+                    }
+                }
+                OutlinedButton(onClick = vm::downloadWhisper, enabled = !s.whisperBusy) { Text(if (s.whisperBusy) "Bezig…" else "Model nu downloaden") }
+                if (!WhisperLib.available) Text("Whisper kon op dit toestel niet geladen worden.", color = Color(0xFFE57373))
+            }
 
             Section("Spraakherkenning")
             SwitchRow("Liefst offline herkenning (op toestel)", s.preferOffline, vm::setPreferOffline)

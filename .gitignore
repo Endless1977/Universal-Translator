@@ -12,3 +12,7 @@ windows/web/
 *.exe
 UniversalTranslator.log
 UniversalTranslator-data/
+
+# whisper.cpp is checked out by the workflow
+android/app/src/main/cpp/whisper.cpp/
+android/app/.cxx/
