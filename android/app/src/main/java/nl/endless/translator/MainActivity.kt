@@ -73,8 +73,10 @@ fun AppTheme(content: @Composable () -> Unit) {
             surfaceContainerLow = Neon.Glass2,
             outline = Neon.Cyan.copy(alpha = 0.4f),
         ),
-        content = content,
-    )
+    ) {
+        // No Scaffold/Surface anymore: give all text a light default colour.
+        CompositionLocalProvider(LocalContentColor provides Neon.Text, content = content)
+    }
 }
 
 @Composable
@@ -261,7 +263,7 @@ private fun LanguagePanel(label: String, value: Lang, includeAuto: Boolean, onPi
             ) {
                 Text(value.flag, fontSize = 18.sp)
                 Spacer(Modifier.width(6.dp))
-                Text(value.name, Modifier.weight(1f), color = Neon.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
+                Text(if (value == Languages.AUTO) "Auto" else value.name, Modifier.weight(1f), color = Neon.Text, fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1)
                 Icon(Icons.Filled.KeyboardArrowDown, null, tint = Neon.Cyan)
             }
             DropdownMenu(expanded = open, onDismissRequest = { open = false }, modifier = Modifier.heightIn(max = 440.dp)) {
