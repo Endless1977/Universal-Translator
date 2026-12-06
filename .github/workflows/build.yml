@@ -1,0 +1,70 @@
+name: Build APK + Windows exe
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Download YAMNet animal-sound model
+        run: |
+          mkdir -p android/app/src/main/assets
+          curl -fsSL -o android/app/src/main/assets/yamnet.tflite \
+            https://storage.googleapis.com/download.tensorflow.org/models/tflite/task_library/audio_classification/android/lite-model_yamnet_classification_tflite_1.tflite
+      - name: Build APK
+        working-directory: android
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk UniversalTranslator.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: UniversalTranslator.apk
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Build portable exe
+        working-directory: windows
+        run: |
+          mkdir -p web && cp ../index.html web/
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui" -o ../UniversalTranslator.exe .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: UniversalTranslator.exe
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Publish "latest" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --cleanup-tag -y || true
+          gh release create latest UniversalTranslator.apk UniversalTranslator.exe index.html \
+            --title "Universal Translator – laatste build" \
+            --notes "Automatisch gebouwd uit commit ${GITHUB_SHA::7}. Android: UniversalTranslator.apk · Windows portable: UniversalTranslator.exe · HTML: index.html" \
+            --target "$GITHUB_SHA"

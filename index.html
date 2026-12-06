@@ -1,0 +1,618 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Universal Translator</title>
+<meta name="theme-color" content="#0b0f14">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect x='6' y='10' width='56' height='42' rx='10' fill='%234fc3f7'/%3E%3Crect x='38' y='42' width='56' height='42' rx='10' fill='%23ffb74d'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#0b0f14; --panel:#121a23; --panel2:#16202b; --line:#233142;
+  --fg:#e6eef6; --dim:#8a9bb0; --accent:#4fc3f7; --accent2:#ffb74d; --red:#e53935;
+  --size:26px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font:15px/1.4 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif}
+body{display:flex;flex-direction:column}
+header{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#101822,#0b0f14)}
+header h1{font-size:18px;margin:0;flex:1;letter-spacing:.5px}
+header h1 span{color:var(--accent)}
+.tabs{display:flex;gap:4px}
+.tab{background:none;border:1px solid var(--line);color:var(--dim);padding:7px 14px;border-radius:20px;cursor:pointer;font-size:14px}
+.tab.on{background:var(--accent);color:#00222e;border-color:var(--accent);font-weight:600}
+.icon{background:none;border:none;color:var(--fg);font-size:20px;cursor:pointer;padding:6px;border-radius:8px}
+.icon:hover{background:var(--panel2)}
+main{flex:1;display:flex;flex-direction:column;min-height:0}
+.view{display:none;flex:1;flex-direction:column;min-height:0}
+.view.on{display:flex}
+.controls{padding:10px 14px;display:flex;flex-direction:column;gap:8px;border-bottom:1px solid var(--line);background:var(--panel)}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+label.sel{display:flex;flex-direction:column;flex:1;min-width:130px;font-size:11px;color:var(--dim)}
+select,input[type=text]{background:var(--panel2);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px;font-size:15px;width:100%}
+.chip{background:var(--panel2);border:1px solid var(--line);color:var(--fg);padding:6px 12px;border-radius:16px;cursor:pointer;font-size:13px}
+.chip.on{border-color:var(--accent);color:var(--accent);background:#0e2633}
+.btn{background:var(--accent);color:#00222e;border:none;border-radius:10px;padding:9px 16px;font-weight:600;cursor:pointer;font-size:14px}
+.btn.ghost{background:var(--panel2);color:var(--fg);border:1px solid var(--line)}
+.switch{display:flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.switch input{width:18px;height:18px;accent-color:var(--accent)}
+.detected{font-size:12px;color:var(--accent)}
+.meter{height:3px;background:var(--panel2)}
+.meter i{display:block;height:100%;width:0;background:var(--accent);transition:width .1s}
+#subs{flex:1;overflow:auto;padding:12px 14px 120px;display:flex;flex-direction:column;gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer}
+.card .meta{font-size:11px;color:var(--accent)}
+.card .orig{color:var(--dim);font-size:14px}
+.card .tr{font-size:var(--size);font-weight:600;line-height:1.25}
+.partial .orig{color:#6c7b8e}
+.partial .tr{color:var(--accent2);font-weight:500}
+.empty{margin:auto;text-align:center;color:var(--dim);padding:30px}
+.mic{position:fixed;right:22px;bottom:56px;width:78px;height:78px;border-radius:24px;border:none;background:var(--accent);color:#00222e;font-size:34px;cursor:pointer;box-shadow:0 6px 24px #0008;z-index:5}
+.mic.on{background:var(--red);color:#fff}
+.talk{flex:1;padding:14px;border-radius:12px;border:2px solid var(--line);background:var(--panel2);color:var(--fg);font-size:16px;cursor:pointer}
+.talk.on{border-color:var(--accent2);background:#2a2110;color:var(--accent2)}
+#status{padding:8px 14px;background:var(--panel2);font-size:12px;color:var(--dim);min-height:32px;border-top:1px solid var(--line)}
+/* subtitles fullscreen */
+#full{position:fixed;inset:0;background:#000;z-index:20;display:none;flex-direction:column}
+#full.on{display:flex}
+.pane{flex:1;display:flex;flex-direction:column;justify-content:flex-end;padding:24px;text-align:center;overflow:hidden}
+.pane.flip{transform:rotate(180deg);border-bottom:1px solid #333}
+.pane p{margin:4px 0;color:#8a8a8a;font-size:calc(var(--size)*1.0)}
+.pane p:last-child{color:#fff;font-weight:700;font-size:calc(var(--size)*1.45)}
+#full small{position:absolute;left:10px;bottom:8px;color:#444}
+/* animals */
+.animals{padding:14px;display:flex;flex-direction:column;gap:12px;overflow:auto;flex:1;padding-bottom:120px}
+.big{background:var(--panel2);border-radius:16px;padding:20px;text-align:center}
+.big .emo{font-size:64px;line-height:1}
+.big .what{color:var(--accent);margin-top:6px}
+.big .mean{font-size:calc(var(--size)*.95);font-weight:700;margin:8px 0}
+.big .tip{color:var(--dim);font-size:14px}
+.bar{display:flex;align-items:center;gap:8px;font-size:13px}
+.bar span{width:130px;color:var(--dim)}
+.bar b{display:block;height:7px;background:var(--accent2);border-radius:4px}
+.bar div{flex:1;background:var(--panel2);border-radius:4px}
+.hist{display:flex;gap:10px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+.hist .e{font-size:22px}
+.hist small{color:var(--accent);display:block}
+.note{font-size:12px;color:var(--dim)}
+dialog{background:var(--panel);color:var(--fg);border:1px solid var(--line);border-radius:14px;max-width:560px;width:92vw;padding:18px}
+dialog::backdrop{background:#000a}
+dialog h2{margin:0 0 10px;font-size:18px}
+dialog h3{font-size:14px;color:var(--accent);margin:16px 0 6px;border-top:1px solid var(--line);padding-top:12px}
+dialog .row{margin:6px 0}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Universal <span>Translator</span></h1>
+  <div class="tabs">
+    <button class="tab on" data-tab="translate">🌐 Vertalen</button>
+    <button class="tab" data-tab="animals">🐾 Dieren</button>
+  </div>
+  <button class="icon" id="btnFull" title="Ondertitelmodus">⛶</button>
+  <button class="icon" id="btnClear" title="Wissen">🗑</button>
+  <button class="icon" id="btnSettings" title="Instellingen">⚙</button>
+</header>
+
+<main>
+  <!-- ================= TRANSLATE ================= -->
+  <section class="view on" id="view-translate">
+    <div class="controls">
+      <div class="row">
+        <label class="sel"><span id="lblFrom">Van</span><select id="from"></select></label>
+        <button class="icon" id="swap" title="Omdraaien">⇄</button>
+        <label class="sel"><span id="lblTo">Naar</span><select id="to"></select></label>
+      </div>
+      <div class="row">
+        <button class="chip" data-mode="oneway">Eenrichting</button>
+        <button class="chip" data-mode="conv">Gesprek</button>
+        <span style="width:8px"></span>
+        <button class="chip" data-engine="browser" title="Chrome-ingebouwde vertaler, werkt offline">Browser (offline)</button>
+        <button class="chip" data-engine="ollama">PC (Ollama)</button>
+        <button class="chip" data-engine="online" title="MyMemory, gratis, max ±5000 tekens/dag">Online</button>
+        <span style="flex:1"></span>
+        <label class="switch"><input type="checkbox" id="speak"> 🔊 Voorlezen</label>
+      </div>
+      <div class="row" id="convRow" hidden>
+        <button class="talk" id="talkMine">🎤 Ik spreek</button>
+        <button class="talk" id="talkTheirs">🎤 Ander spreekt</button>
+      </div>
+      <div class="detected" id="detected"></div>
+    </div>
+    <div class="meter"><i id="meter"></i></div>
+    <div id="subs"><div class="empty" id="empty">Druk op de microfoon en begin te praten.<br>De vertaling verschijnt hier als ondertitel.</div></div>
+  </section>
+
+  <!-- ================= ANIMALS ================= -->
+  <section class="view" id="view-animals">
+    <div class="animals">
+      <div class="row">
+        <strong style="flex:1">🐕 Hond &amp; 🐈 Kat</strong>
+        <label class="switch"><input type="checkbox" id="animalSpeak"> 🔊 Voorlezen</label>
+      </div>
+      <div class="note">Herkent blaffen, keffen, janken, grommen, piepen, miauwen, spinnen, blazen en krols gekrijs (Google YAMNet-geluidsmodel, draait in je browser) en vertelt wat dat volgens gedragsonderzoek meestal betekent. Een interpretatie – geen letterlijke vertaling.</div>
+      <div class="big" id="animalNow"><div class="emo">🐾</div><div>Druk op de microfoon om te luisteren.</div></div>
+      <div id="animalBars"></div>
+      <strong>Geschiedenis</strong>
+      <div id="animalHist"></div>
+    </div>
+  </section>
+</main>
+
+<div id="status"></div>
+<button class="mic" id="mic" title="Start / stop">🎤</button>
+
+<div id="full"><div id="fullBody" style="display:flex;flex-direction:column;flex:1"></div><small>dubbelklik om te sluiten</small></div>
+
+<dialog id="settings">
+  <h2>Instellingen</h2>
+  <h3>Weergave &amp; stem</h3>
+  <div class="row">Tekstgrootte <span id="sizeVal"></span></div>
+  <input type="range" id="size" min="16" max="56" step="1">
+  <div class="row">Spreeksnelheid <span id="rateVal"></span></div>
+  <input type="range" id="rate" min="0.5" max="2" step="0.1">
+  <label class="switch"><input type="checkbox" id="live"> Live vertalen tijdens het spreken</label>
+
+  <h3>PC via Ollama</h3>
+  <div class="note" id="ollamaNote">Adres van Ollama. In de Windows-versie loopt dit automatisch via de app. Vanaf een website: start Ollama met <code>OLLAMA_ORIGINS=*</code>.</div>
+  <div class="row"><input type="text" id="ollamaUrl" placeholder="http://localhost:11434"></div>
+  <div class="row"><input type="text" id="ollamaModel" placeholder="gemma3:4b"></div>
+  <div class="row"><button class="btn" id="ollamaTest">Verbinding testen &amp; modellen ophalen</button></div>
+  <div class="chips" id="ollamaModels"></div>
+
+  <h3>Over de vertaal-engines</h3>
+  <div class="note">
+    <b>Browser (offline)</b>: Chrome 138+ op Windows/Mac/Linux heeft een ingebouwde vertaler die na één download offline werkt.<br>
+    <b>PC (Ollama)</b>: jouw eigen taalmodel op de pc, geen internet nodig.<br>
+    <b>Online</b>: gratis MyMemory-dienst als reserve.<br>
+    Spraakherkenning gebruikt de browser (Chrome/Edge, online). Taalherkenning: kies in gespreksmodus wie er spreekt. De Android-app herkent de taal automatisch (Android 14+).
+  </div>
+  <div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn" id="closeSettings">Sluiten</button></div>
+</dialog>
+
+<script type="module">
+// =====================================================================================
+// Languages
+// =====================================================================================
+const LANGS = [
+  ["nl","Nederlands","Dutch","nl-NL"],["en","Engels","English","en-US"],["de","Duits","German","de-DE"],
+  ["fr","Frans","French","fr-FR"],["es","Spaans","Spanish","es-ES"],["it","Italiaans","Italian","it-IT"],
+  ["pt","Portugees","Portuguese","pt-PT"],["pl","Pools","Polish","pl-PL"],["tr","Turks","Turkish","tr-TR"],
+  ["ar","Arabisch","Arabic","ar-SA"],["uk","Oekraïens","Ukrainian","uk-UA"],["ru","Russisch","Russian","ru-RU"],
+  ["ro","Roemeens","Romanian","ro-RO"],["bg","Bulgaars","Bulgarian","bg-BG"],["hu","Hongaars","Hungarian","hu-HU"],
+  ["cs","Tsjechisch","Czech","cs-CZ"],["el","Grieks","Greek","el-GR"],["sv","Zweeds","Swedish","sv-SE"],
+  ["da","Deens","Danish","da-DK"],["no","Noors","Norwegian","nb-NO"],["fi","Fins","Finnish","fi-FI"],
+  ["he","Hebreeuws","Hebrew","he-IL"],["fa","Perzisch","Persian","fa-IR"],["hi","Hindi","Hindi","hi-IN"],
+  ["zh","Chinees","Chinese (Simplified)","zh-CN"],["ja","Japans","Japanese","ja-JP"],["ko","Koreaans","Korean","ko-KR"],
+  ["th","Thai","Thai","th-TH"],["vi","Vietnamees","Vietnamese","vi-VN"],["id","Indonesisch","Indonesian","id-ID"],
+].map(([code,name,english,tag]) => ({code,name,english,tag}));
+const L = c => LANGS.find(l => l.code === c) || LANGS[0];
+
+// =====================================================================================
+// State + persistence
+// =====================================================================================
+const DEF = { tab:"translate", from:"en", to:"nl", mode:"oneway", engine:"browser", speak:false, animalSpeak:false,
+  size:26, rate:1, live:true, ollamaUrl:"http://localhost:11434", ollamaModel:"gemma3:4b", side:"theirs" };
+let S = {...DEF};
+try { Object.assign(S, JSON.parse(localStorage.getItem("ut-settings") || "{}")); } catch {}
+const save = () => { try { localStorage.setItem("ut-settings", JSON.stringify(S)); } catch {} };
+
+const $ = id => document.getElementById(id);
+const status = msg => { $("status").textContent = msg; };
+let lines = [];           // {id, orig, tr, from, to, pending}
+let partial = { orig:"", tr:"", from:null, to:null };
+let nextId = 1;
+let listening = false;
+
+// Is this page served by the Windows app? Then Ollama goes through its proxy (no CORS hassle).
+let viaApp = false;
+fetch("/api/info").then(r => r.ok ? r.json() : null).then(j => {
+  if (j && j.app === "universal-translator") { viaApp = true; $("ollamaNote").textContent = "Windows-app gedetecteerd: Ollama wordt via de app benaderd (standaard localhost:11434)."; }
+}).catch(() => {});
+
+// =====================================================================================
+// UI wiring
+// =====================================================================================
+function fillSelect(sel, val) {
+  sel.innerHTML = LANGS.map(l => `<option value="${l.code}">${l.name}</option>`).join("");
+  sel.value = val;
+}
+fillSelect($("from"), S.from); fillSelect($("to"), S.to);
+$("speak").checked = S.speak; $("animalSpeak").checked = S.animalSpeak;
+$("size").value = S.size; $("rate").value = S.rate; $("live").checked = S.live;
+$("ollamaUrl").value = S.ollamaUrl; $("ollamaModel").value = S.ollamaModel;
+
+function applyUI() {
+  document.documentElement.style.setProperty("--size", S.size + "px");
+  $("sizeVal").textContent = S.size; $("rateVal").textContent = (+S.rate).toFixed(1) + "×";
+  document.querySelectorAll("[data-mode]").forEach(b => b.classList.toggle("on", b.dataset.mode === S.mode));
+  document.querySelectorAll("[data-engine]").forEach(b => b.classList.toggle("on", b.dataset.engine === S.engine));
+  document.querySelectorAll(".tab").forEach(b => b.classList.toggle("on", b.dataset.tab === S.tab));
+  document.querySelectorAll(".view").forEach(v => v.classList.toggle("on", v.id === "view-" + S.tab));
+  const conv = S.mode === "conv";
+  $("convRow").hidden = !conv;
+  $("lblFrom").textContent = conv ? "Hun taal" : "Van (gesproken taal)";
+  $("lblTo").textContent = conv ? "Mijn taal" : "Naar";
+  $("talkMine").textContent = `🎤 Ik spreek (${L(S.to).name})`;
+  $("talkTheirs").textContent = `🎤 Ander spreekt (${L(S.from).name})`;
+  $("talkMine").classList.toggle("on", conv && S.side === "mine");
+  $("talkTheirs").classList.toggle("on", conv && S.side === "theirs");
+  $("detected").textContent = listening ? `Luistert naar: ${speechLang().name}` : "";
+  $("btnFull").style.visibility = S.tab === "translate" ? "visible" : "hidden";
+  const on = S.tab === "translate" ? listening : animal.on;
+  $("mic").classList.toggle("on", on); $("mic").textContent = on ? "■" : "🎤";
+}
+
+document.querySelectorAll(".tab").forEach(b => b.onclick = () => {
+  if (S.tab === b.dataset.tab) return;
+  stopListening(); stopAnimals();
+  S.tab = b.dataset.tab; save(); applyUI();
+});
+document.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => { S.mode = b.dataset.mode; save(); restartRec(); applyUI(); renderSubs(); });
+document.querySelectorAll("[data-engine]").forEach(b => b.onclick = () => { S.engine = b.dataset.engine; save(); applyUI(); prepare(); });
+$("from").onchange = e => { S.from = e.target.value; save(); restartRec(); applyUI(); prepare(); };
+$("to").onchange = e => { S.to = e.target.value; save(); restartRec(); applyUI(); prepare(); };
+$("swap").onclick = () => { [S.from, S.to] = [S.to, S.from]; $("from").value = S.from; $("to").value = S.to; save(); restartRec(); applyUI(); };
+$("speak").onchange = e => { S.speak = e.target.checked; if (!S.speak) speechSynthesis.cancel(); save(); };
+$("animalSpeak").onchange = e => { S.animalSpeak = e.target.checked; save(); };
+$("talkMine").onclick = () => { S.side = "mine"; save(); if (!listening) startListening(); else restartRec(); applyUI(); };
+$("talkTheirs").onclick = () => { S.side = "theirs"; save(); if (!listening) startListening(); else restartRec(); applyUI(); };
+$("mic").onclick = () => {
+  if (S.tab === "translate") listening ? stopListening() : startListening();
+  else animal.on ? stopAnimals() : startAnimals();
+};
+$("btnClear").onclick = () => { if (S.tab === "translate") { lines = []; renderSubs(); } else { animal.hist = []; renderAnimal(); } };
+$("btnSettings").onclick = () => $("settings").showModal();
+$("closeSettings").onclick = () => $("settings").close();
+$("size").oninput = e => { S.size = +e.target.value; save(); applyUI(); };
+$("rate").oninput = e => { S.rate = +e.target.value; save(); applyUI(); };
+$("live").onchange = e => { S.live = e.target.checked; save(); };
+$("ollamaUrl").onchange = e => { S.ollamaUrl = e.target.value.trim(); save(); };
+$("ollamaModel").onchange = e => { S.ollamaModel = e.target.value.trim(); save(); };
+$("ollamaTest").onclick = testOllama;
+$("btnFull").onclick = () => { $("full").classList.add("on"); renderFull(); document.documentElement.requestFullscreen?.().catch(()=>{}); };
+$("full").ondblclick = () => { $("full").classList.remove("on"); if (document.fullscreenElement) document.exitFullscreen(); };
+
+// =====================================================================================
+// Speech recognition (Web Speech API – Chrome / Edge)
+// =====================================================================================
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, recPaused = false;
+
+function speechLang() {
+  if (S.mode === "conv") return S.side === "mine" ? L(S.to) : L(S.from);
+  return L(S.from);
+}
+function targetFor(from) {
+  if (S.mode === "conv") return from.code === S.to ? L(S.from) : L(S.to);
+  return L(S.to);
+}
+
+function startListening() {
+  if (!SR) { status("Deze browser heeft geen spraakherkenning. Gebruik Chrome of Edge."); return; }
+  stopAnimals();
+  listening = true; recPaused = false;
+  rec = new SR();
+  rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  rec.lang = speechLang().tag;
+  rec.onresult = e => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) onFinal(r[0].transcript.trim()); else interim += r[0].transcript;
+    }
+    onPartial(interim.trim());
+  };
+  rec.onerror = e => {
+    if (e.error === "not-allowed" || e.error === "service-not-allowed") { status("Microfoon of spraakdienst geweigerd."); stopListening(); }
+    else if (!["no-speech","aborted"].includes(e.error)) status("Spraakfout: " + e.error);
+  };
+  rec.onend = () => {
+    if (listening && !recPaused) { rec.lang = speechLang().tag; setTimeout(() => { try { rec.start(); } catch {} }, 120); }
+  };
+  rec.onaudiostart = () => status("Luisteren…");
+  try { rec.start(); } catch {}
+  startMeter();
+  prepare();
+  applyUI();
+}
+function stopListening() {
+  listening = false;
+  if (rec) { try { rec.abort(); } catch {} rec = null; }
+  stopMeter();
+  partial = { orig:"", tr:"", from:null, to:null }; renderSubs(); applyUI();
+}
+function restartRec() { if (listening && rec) { try { rec.abort(); } catch {} } }   // onend restarts with new language
+function pauseRec() { if (listening && rec && !recPaused) { recPaused = true; try { rec.abort(); } catch {} } }
+function resumeRec() { if (listening && rec && recPaused) { recPaused = false; rec.lang = speechLang().tag; try { rec.start(); } catch {} } }
+
+// Mic level meter
+let meter = null;
+async function startMeter() {
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const ctx = new AudioContext(); const an = ctx.createAnalyser(); an.fftSize = 512;
+    ctx.createMediaStreamSource(stream).connect(an);
+    const data = new Uint8Array(an.fftSize);
+    meter = { stream, ctx, raf: 0 };
+    const tick = () => {
+      an.getByteTimeDomainData(data);
+      let m = 0; for (const v of data) m = Math.max(m, Math.abs(v - 128));
+      $("meter").style.width = Math.min(100, m / 64 * 100) + "%";
+      meter.raf = requestAnimationFrame(tick);
+    };
+    tick();
+  } catch {}
+}
+function stopMeter() {
+  if (!meter) return;
+  cancelAnimationFrame(meter.raf); meter.stream.getTracks().forEach(t => t.stop()); meter.ctx.close(); meter = null;
+  $("meter").style.width = "0";
+}
+
+// =====================================================================================
+// Translation engines
+// =====================================================================================
+const tcache = new Map();
+async function browserTranslator(from, to) {
+  if (!("Translator" in self)) throw new Error("Ingebouwde vertaler niet beschikbaar in deze browser (Chrome 138+ desktop). Kies PC (Ollama) of Online.");
+  const key = from + ">" + to;
+  if (tcache.has(key)) return tcache.get(key);
+  const av = await Translator.availability({ sourceLanguage: from, targetLanguage: to });
+  if (av === "unavailable") throw new Error(`Taalpaar ${L(from).name} → ${L(to).name} niet beschikbaar in de browser`);
+  const t = await Translator.create({ sourceLanguage: from, targetLanguage: to,
+    monitor(m) { m.addEventListener("downloadprogress", e => status(`Taalmodel ${L(from).name} → ${L(to).name} downloaden… ${Math.round(e.loaded * 100)}%`)); } });
+  tcache.set(key, t);
+  return t;
+}
+function ollamaBase() {
+  if (viaApp) return "/ollama";
+  let u = (S.ollamaUrl || "http://localhost:11434").trim().replace(/\/+$/, "");
+  if (!/^https?:\/\//.test(u)) u = "http://" + u;
+  if (!/:\d+$/.test(u)) u += ":11434";
+  return u;
+}
+async function ollamaTranslate(text, from, to) {
+  const prompt = `You are a professional interpreter. Translate the text below from ${from.english} to ${to.english}. Output only the translation, without quotes, notes or explanations.\n\nText:\n${text}`;
+  const r = await fetch(ollamaBase() + "/api/generate", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: S.ollamaModel, prompt, stream: false, keep_alive: "30m", options: { temperature: 0.2 } }) });
+  if (!r.ok) throw new Error("Ollama HTTP " + r.status + " " + (await r.text()).slice(0, 160));
+  const j = await r.json();
+  return (j.response || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim().replace(/^["“„]|["”]$/g, "").trim();
+}
+async function onlineTranslate(text, from, to) {
+  const r = await fetch(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text)}&langpair=${from.code}|${to.code}`);
+  const j = await r.json();
+  if (j.responseStatus !== 200 && j.responseStatus !== "200") throw new Error(j.responseDetails || "Online vertaling mislukt");
+  return j.responseData.translatedText;
+}
+async function translate(text, from, to, engine = S.engine) {
+  if (from.code === to.code) return text;
+  if (engine === "browser") return (await browserTranslator(from.code, to.code)).translate(text);
+  if (engine === "ollama") return ollamaTranslate(text, from, to);
+  return onlineTranslate(text, from, to);
+}
+async function prepare() {
+  if (S.engine !== "browser") return;
+  const pairs = S.mode === "conv" ? [[S.from, S.to], [S.to, S.from]] : [[S.from, S.to]];
+  try {
+    for (const [f, t] of pairs) if (f !== t) await browserTranslator(f, t);
+    if ("Translator" in self) status(listening ? "Luisteren… (vertaling werkt offline)" : "Klaar");
+  } catch (e) { status(e.message); }
+}
+async function testOllama() {
+  status("Verbinden met Ollama…");
+  try {
+    const r = await fetch(ollamaBase() + "/api/tags");
+    const j = await r.json();
+    const models = (j.models || []).map(m => m.name);
+    $("ollamaModels").innerHTML = models.map(m => `<button class="chip ${m === S.ollamaModel ? "on" : ""}" data-m="${m}">${m}</button>`).join("");
+    $("ollamaModels").querySelectorAll("button").forEach(b => b.onclick = () => { S.ollamaModel = b.dataset.m; $("ollamaModel").value = S.ollamaModel; save(); testOllama(); });
+    status(`Verbonden met Ollama – ${models.length} modellen`);
+  } catch (e) { status("Geen verbinding met Ollama: " + e.message + (viaApp ? "" : " (CORS? start Ollama met OLLAMA_ORIGINS=*)")); }
+}
+
+// =====================================================================================
+// Pipeline
+// =====================================================================================
+let partialTimer = 0, finalsChain = Promise.resolve();
+function onPartial(text) {
+  partial.orig = text;
+  if (!text) { partial.tr = ""; renderSubs(); return; }
+  renderSubs();
+  if (!S.live || S.engine === "ollama") return;
+  clearTimeout(partialTimer);
+  partialTimer = setTimeout(async () => {
+    const from = speechLang(), to = targetFor(from);
+    try {
+      const tr = await translate(text, from, to, S.engine === "online" ? "browser" : S.engine);
+      if (partial.orig) { partial.tr = tr; partial.from = from; partial.to = to; renderSubs(); }
+    } catch {}
+  }, 250);
+}
+function onFinal(text) {
+  if (!text) return;
+  clearTimeout(partialTimer);
+  const from = speechLang(), to = targetFor(from);
+  const line = { id: nextId++, orig: text, tr: "", from, to, pending: true };
+  lines.push(line); if (lines.length > 300) lines.shift();
+  partial = { orig:"", tr:"", from:null, to:null };
+  renderSubs();
+  finalsChain = finalsChain.then(async () => {
+    try { line.tr = await translate(text, from, to); if (S.speak && from.code !== to.code) speak(line.tr, to); }
+    catch (e) { line.tr = "⚠ " + e.message; }
+    line.pending = false; renderSubs();
+  });
+}
+
+// =====================================================================================
+// Text to speech
+// =====================================================================================
+let speaking = 0, voices = [];
+const loadVoices = () => { voices = speechSynthesis.getVoices(); };
+loadVoices(); speechSynthesis.onvoiceschanged = loadVoices;
+function pickVoice(lang) {
+  const list = voices.filter(v => v.lang.toLowerCase().replace("_", "-").startsWith(lang.code === "no" ? "nb" : lang.code));
+  return list.find(v => /natural|online|neural/i.test(v.name)) || list.find(v => /google/i.test(v.name)) || list[0];
+}
+function speak(text, lang) {
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = lang.tag; u.rate = S.rate;
+  const v = pickVoice(lang); if (v) u.voice = v;
+  else status(`Geen stem voor ${lang.name} gevonden op dit apparaat.`);
+  speaking++; pauseRec();
+  u.onend = u.onerror = () => { if (--speaking <= 0) { speaking = 0; resumeRec(); } };
+  speechSynthesis.speak(u);
+}
+
+// =====================================================================================
+// Rendering
+// =====================================================================================
+const esc = s => s.replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+function renderSubs() {
+  const box = $("subs");
+  if (!lines.length && !partial.orig) { box.innerHTML = `<div class="empty">Druk op de microfoon en begin te praten.<br>De vertaling verschijnt hier als ondertitel.</div>`; renderFull(); return; }
+  box.innerHTML = lines.map(l => `<div class="card" data-id="${l.id}"><div class="meta">${l.from.name} → ${l.to.name}</div><div class="orig">${esc(l.orig)}</div><div class="tr">${l.pending ? "…" : esc(l.tr)}</div></div>`).join("")
+    + (partial.orig ? `<div class="card partial"><div class="orig">${esc(partial.orig)}</div><div class="tr">${esc(partial.tr)}</div></div>` : "");
+  box.querySelectorAll(".card[data-id]").forEach(c => c.onclick = () => { const l = lines.find(x => x.id == c.dataset.id); if (l && l.tr) speak(l.tr, l.to); });
+  box.scrollTop = box.scrollHeight;
+  renderFull();
+}
+function textsFor(code) {
+  const out = lines.map(l => l.to.code === code ? (l.tr || "…") : l.from.code === code ? l.orig : null).filter(Boolean).slice(-3);
+  if (partial.to?.code === code && partial.tr) out.push(partial.tr);
+  else if (partial.orig && speechLang().code === code) out.push(partial.orig);
+  return out;
+}
+function renderFull() {
+  if (!$("full").classList.contains("on")) return;
+  const pane = (texts, flip) => `<div class="pane ${flip ? "flip" : ""}">${texts.map(t => `<p>${esc(t)}</p>`).join("")}</div>`;
+  if (S.mode === "conv") $("fullBody").innerHTML = pane(textsFor(S.from), true) + pane(textsFor(S.to), false);
+  else {
+    const t = lines.slice(-3).map(l => l.tr || "…"); if (partial.tr) t.push(partial.tr);
+    $("fullBody").innerHTML = pane(t, false);
+  }
+}
+
+// =====================================================================================
+// Animals: YAMNet sound classification (MediaPipe, runs in the browser)
+// =====================================================================================
+const MP = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@1.3.0";
+const YAMNET = "https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite";
+const SOUNDS = {
+  "Bark":         ["Hond","🐕","Blaf","Hé! Let even op mij.","Eén korte blaf is vaak een begroeting of 'hé, wat is dat?'."],
+  "Bow-wow":      ["Hond","🐕","Woef","Hé! Let even op mij.","Eén korte blaf is vaak een begroeting of 'hé, wat is dat?'."],
+  "Yip":          ["Hond","🐕","Hoog keffen","Joepie! Ik ben blij en opgewonden – spelen?","Hoge, snelle keffen horen bij spel en opwinding."],
+  "Howl":         ["Hond","🐺","Janken / huilen","Waar is mijn roedel? Ik roep jullie.","Janken is contact zoeken op afstand. Vaak bij alleen zijn of als reactie op sirenes."],
+  "Growling":     ["Hond","🐕","Grommen","Pas op – blijf even weg, ik voel me niet op mijn gemak.","Grommen is een waarschuwing: geef ruimte en straf het niet. Bij spel met kwispelende staart is het vaak spelgrom."],
+  "Whimper (dog)":["Hond","🐕","Piepen / janken","Ik heb iets nodig – of ik ben onzeker, gestrest of heb pijn.","Kijk of hij naar buiten moet, dorst heeft of ergens last van heeft."],
+  "Meow":         ["Kat","🐈","Miauw","Mag ik iets van je? Eten, aandacht of de deur open.","Volwassen katten miauwen vooral tegen mensen. Korte miauw = groet, lange = verzoek."],
+  "Purr":         ["Kat","🐈","Spinnen","Ik voel me fijn en veilig bij jou.","Meestal tevredenheid. Soms spinnen katten ook om zichzelf te kalmeren bij pijn of stress."],
+  "Hiss":         ["Kat","🙀","Blazen","Blijf weg! Ik ben bang of boos.","Geef de kat ruimte en een uitweg; niet oppakken."],
+  "Caterwaul":    ["Kat","😾","Krols / gekrijs","Dit is MIJN gebied! (of: ik zoek een partner)","Hard jammeren: krolsheid of ruzie met een andere kat over territorium."],
+};
+const GENERIC = {
+  "Dog": ["Hond","🐕","Hondengeluid","Er is een hond aan het woord…","Te weinig detail om de betekenis te bepalen. Kom dichterbij met de microfoon."],
+  "Cat": ["Kat","🐈","Kattengeluid","Er is een kat aan het woord…","Te weinig detail om de betekenis te bepalen. Kom dichterbij met de microfoon."],
+};
+const NL_LABEL = { Dog:"Hond", Bark:"Blaffen", "Bow-wow":"Woef", Yip:"Keffen", Howl:"Janken", Growling:"Grommen", "Whimper (dog)":"Piepen",
+  Cat:"Kat", Meow:"Miauwen", Purr:"Spinnen", Hiss:"Blazen", Caterwaul:"Krols gekrijs", Animal:"Dier", "Domestic animals, pets":"Huisdier",
+  Speech:"Spraak", Silence:"Stilte", Music:"Muziek", "Inside, small room":"Binnen" };
+
+const animal = { on:false, classifier:null, stream:null, ctx:null, proc:null, buf:null, filled:0, sinceLast:0, top:[], now:null, hist:[], barks:[], meows:[], lastAt:0, busy:false };
+
+function interpret(cats, now) {
+  const pick = (dict, min) => cats.filter(c => dict[c.name] && c.score >= min).sort((a, b) => b.score - a.score)[0];
+  const hit = pick(SOUNDS, 0.15) || pick(GENERIC, 0.30);
+  if (!hit) return null;
+  let [an, emoji, sound, meaning, tip] = SOUNDS[hit.name] || GENERIC[hit.name];
+  const count = (q, win) => { q.push(now); while (q.length && now - q[0] > win) q.shift(); return q.length; };
+  if (hit.name === "Bark" || hit.name === "Bow-wow") {
+    const n = count(animal.barks, 4000);
+    if (n >= 5) { meaning = "Alarm! Er is iets of iemand – kom kijken!"; tip = "Snel, aanhoudend blaffen = waakzaamheid of opwinding. Kijk wat hij ziet of hoort, en blijf zelf rustig."; }
+    else if (n >= 2) { meaning = "Ik wil iets: aandacht, spelen of naar buiten."; tip = "Herhaald blaffen met pauzes is vaak een verzoek. Let op waar hij naar kijkt of naartoe loopt."; }
+  }
+  if (hit.name === "Meow" && count(animal.meows, 6000) >= 4) {
+    meaning = "Nu! Ik wil het NU – eten, de deur open of jouw aandacht.";
+    tip = "Aanhoudend miauwen tegen mensen is een eis. Bij een oudere kat of 's nachts: laat de dierenarts eens kijken.";
+  }
+  return { key: hit.name, animal: an, emoji, sound, meaning, tip, conf: hit.score };
+}
+
+async function startAnimals() {
+  stopListening();
+  try {
+    if (!animal.classifier) {
+      status("Geluidsmodel laden (eenmalig ±4 MB)…");
+      const { FilesetResolver, AudioClassifier } = await import(MP + "/audio_bundle.mjs");
+      const fs = await FilesetResolver.forAudioTasks(MP + "/wasm");
+      animal.classifier = await AudioClassifier.createFromOptions(fs, { baseOptions: { modelAssetPath: YAMNET }, maxResults: 8 });
+    }
+    animal.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+    animal.ctx = new AudioContext();
+    const sr = animal.ctx.sampleRate;
+    animal.buf = new Float32Array(sr);        // 1 second sliding window
+    animal.filled = 0; animal.sinceLast = 0;
+    const src = animal.ctx.createMediaStreamSource(animal.stream);
+    animal.proc = animal.ctx.createScriptProcessor(4096, 1, 1);
+    animal.proc.onaudioprocess = e => {
+      const d = e.inputBuffer.getChannelData(0), b = animal.buf;
+      b.copyWithin(0, d.length); b.set(d, b.length - d.length);
+      animal.filled = Math.min(b.length, animal.filled + d.length);
+      animal.sinceLast += d.length;
+      if (animal.filled >= b.length && animal.sinceLast >= sr / 2 && !animal.busy) { animal.sinceLast = 0; classifyNow(sr); }
+    };
+    src.connect(animal.proc); animal.proc.connect(animal.ctx.destination);
+    animal.on = true;
+    status("Luisteren naar honden en katten…");
+  } catch (e) { status("Dierenherkenning kon niet starten: " + e.message); stopAnimals(); }
+  applyUI(); renderAnimal();
+}
+function classifyNow(sr) {
+  animal.busy = true;
+  try {
+    const results = animal.classifier.classify(animal.buf.slice(), sr);
+    const best = {};
+    for (const r of results) for (const c of r.classifications[0]?.categories || [])
+      best[c.categoryName] = Math.max(best[c.categoryName] || 0, c.score);
+    const cats = Object.entries(best).map(([name, score]) => ({ name, score })).sort((a, b) => b.score - a.score);
+    animal.top = cats.slice(0, 5);
+    const now = Date.now();
+    const reading = interpret(cats, now);
+    if (reading) {
+      const last = animal.hist[animal.hist.length - 1];
+      if (!last || last.key !== reading.key || last.meaning !== reading.meaning || now - animal.lastAt > 4000) {
+        animal.hist.push(reading); if (animal.hist.length > 100) animal.hist.shift();
+        if (S.animalSpeak) speak(reading.meaning, L("nl"));
+      }
+      animal.lastAt = now; animal.now = reading;
+    }
+    renderAnimal();
+  } catch (e) { status("Fout bij herkennen: " + e.message); }
+  animal.busy = false;
+}
+function stopAnimals() {
+  if (animal.proc) { animal.proc.disconnect(); animal.proc = null; }
+  if (animal.stream) { animal.stream.getTracks().forEach(t => t.stop()); animal.stream = null; }
+  if (animal.ctx) { animal.ctx.close(); animal.ctx = null; }
+  animal.on = false; animal.top = [];
+  applyUI(); renderAnimal();
+}
+function renderAnimal() {
+  const n = animal.now;
+  $("animalNow").innerHTML = n
+    ? `<div class="emo">${n.emoji}</div><div class="what">${n.animal} · ${n.sound} (${Math.round(n.conf * 100)}%)</div><div class="mean">“${esc(n.meaning)}”</div><div class="tip">${esc(n.tip)}</div>`
+    : `<div class="emo">${animal.on ? "👂" : "🐾"}</div><div>${animal.on ? "Ik luister… laat je hond of kat maar 'praten'." : "Druk op de microfoon om te luisteren."}</div>`;
+  $("animalBars").innerHTML = animal.on ? "<div class='note'>Wat ik hoor:</div>" + animal.top.slice(0, 4).map(c =>
+    `<div class="bar"><span>${NL_LABEL[c.name] || c.name}</span><div><b style="width:${Math.round(c.score * 100)}%"></b></div></div>`).join("") : "";
+  $("animalHist").innerHTML = animal.hist.slice().reverse().map(r =>
+    `<div class="hist"><span class="e">${r.emoji}</span><div><small>${r.sound}</small>${esc(r.meaning)}</div></div>`).join("");
+}
+
+applyUI(); renderSubs(); renderAnimal();
+if (!SR) status("Let op: spraakherkenning werkt alleen in Chrome of Edge.");
+</script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/yamnet.tflite
+*.iml
+.idea/
+
+# Windows build
+windows/web/
+*.exe
+UniversalTranslator.log
+UniversalTranslator-data/
