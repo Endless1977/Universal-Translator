@@ -40,6 +40,8 @@ jobs:
           script: |
             adb install -r UniversalTranslator.apk
             adb logcat -c || true
+            adb shell settings put global hide_error_dialogs 1
+            sleep 25
             adb shell pm grant nl.endless.translator android.permission.RECORD_AUDIO
             adb shell cmd uimode night yes
             mkdir -p docs/screenshots
