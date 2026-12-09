@@ -3,6 +3,10 @@ project(utwhisper C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+# Keep whisper/ggml symbols private (the llm module has its own ggml copy).
+set(CMAKE_C_VISIBILITY_PRESET hidden)
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
 # whisper.cpp is checked out here by the build workflow (see .github/workflows/build.yml)
 set(WHISPER_DIR ${CMAKE_CURRENT_SOURCE_DIR}/whisper.cpp)
@@ -33,4 +37,5 @@ target_link_libraries(utwhisper PRIVATE whisper)
 if (ANDROID)
     find_library(LOG_LIB log)
     target_link_libraries(utwhisper PRIVATE ${LOG_LIB})
+    target_link_options(utwhisper PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,-Bsymbolic")
 endif()

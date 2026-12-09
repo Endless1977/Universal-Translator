@@ -17,7 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
-enum class Tab { TRANSLATE, HEARING, ANIMALS }
+enum class Tab { TRANSLATE, HEARING, ANIMALS, DICTATE }
 enum class Recognizer { WHISPER, ANDROID }
 enum class Mode { ONE_WAY, CONVERSATION }
 enum class Engine { ON_DEVICE, OLLAMA }
@@ -74,6 +74,19 @@ data class UiState(
     val hearInDb: Float = -90f,
     val hearGainDb: Float = 0f,
     val hearLimiting: Boolean = false,
+    // dictation
+    val dictLang: Lang = Languages.NL,
+    val dictRecognizer: Recognizer = Recognizer.ANDROID,
+    val dictating: Boolean = false,
+    val dictText: String = "",
+    val dictPartial: String = "",
+    val dictResult: String = "",          // markdown-lite from the analysis
+    val dictEngine: AiEngine = AiEngine.RULES,
+    val dictStyle: Dictation.Style = Dictation.Style.NOTE,
+    val dictBusy: Boolean = false,
+    val dictLive: String = "",            // AI text while it is being written
+    val dictWithOriginal: Boolean = true,
+    val llmModel: LlmModel = LlmModel.MEDIUM,
 )
 
 /** In conversation mode the other person's language can't be "auto". */
@@ -122,6 +135,7 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
 
     fun setTab(t: Tab) {
         if (t == state.tab) return
+        stopDictation()
         stopListening()
         stopAnimals()
         stopHearing()
@@ -196,6 +210,9 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
             hearInDb = -38f, hearGainDb = 22f, hearLimiting = false,
             status = "Verbonden met Ollama – 2 modellen",
             level = 0.7f,
+            dictText = "titel overleg verbouwing zolder\neh vandaag gesproken met de installateur over de airco op zolder punt\nhij komt volgende week dinsdag de buitenunit bekijken\nik moet nog de offerte van de elektra nalopen\nnieuwe alinea ten eerste de groepenkast controleren\nten tweede een extra groep voor de airco\nten derde het onderhoudscontract regelen",
+            dictResult = "# Overleg verbouwing zolder\n\nVandaag gesproken met de installateur over de airco op zolder. Hij komt **volgende week dinsdag** de buitenunit bekijken.\n\n## Voorbereiding\n1. Groepenkast controleren.\n2. Extra groep voor de airco aanleggen.\n3. Onderhoudscontract regelen.\n\n## Samenvatting\nDe airco-uitbreiding op zolder wordt volgende week bekeken; vooraf moeten de elektra en het onderhoud geregeld zijn.\n\n## Actiepunten\n- Offerte van de elektra nalopen\n- Afspraak van dinsdag met de installateur bevestigen\n",
+            dictEngine = AiEngine.PHONE,
         )
     }
 
@@ -204,6 +221,127 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
     }
 
     // ---------------------------------------------------------------- listening
+
+    // ---------------------------------------------------------------- dictation
+
+    fun startDictation() {
+        stopListening(); stopAnimals(); stopHearing()
+        state = state.copy(dictating = true, dictPartial = "", status = "Dicteren… spreek rustig, zeg \"nieuwe alinea\" voor een nieuwe alinea.")
+        val useW = state.dictRecognizer == Recognizer.WHISPER && WhisperLib.available
+        if (useW) {
+            ensureWhisper {
+                if (state.dictating) whisper.start(listOf(state.dictLang.code))
+            }
+        } else {
+            speech.start(SpeechEngine.Config(state.dictLang, listOf(state.dictLang), state.preferOffline, dictation = true))
+        }
+    }
+
+    fun stopDictation() {
+        if (!state.dictating) return
+        speech.stop()
+        whisper.stop()
+        state = state.copy(dictating = false, dictPartial = "", level = 0f, status = "Dictaat gestopt – ${wordCount(state.dictText)} woorden.")
+    }
+
+    private fun wordCount(t: String) = Regex("\\p{L}+").findAll(t).count()
+
+    fun setDictText(t: String) { state = state.copy(dictText = t) }
+    fun setDictLang(l: Lang) { update { it.copy(dictLang = l) }; if (state.dictating) { stopDictation(); startDictation() } }
+    fun setDictRecognizer(r: Recognizer) { update { it.copy(dictRecognizer = r) }; if (state.dictating) { stopDictation(); startDictation() } }
+    fun setDictEngine(e: AiEngine) = update { it.copy(dictEngine = e) }
+    fun setDictStyle(st: Dictation.Style) = update { it.copy(dictStyle = st) }
+    fun setDictWithOriginal(b: Boolean) = update { it.copy(dictWithOriginal = b) }
+    fun setLlmModel(m: LlmModel) = update { it.copy(llmModel = m) }
+    fun llmDownloaded(m: LlmModel) = m.isDownloaded(getApplication())
+    fun clearDictation() { stopDictation(); state = state.copy(dictText = "", dictResult = "", dictLive = "", dictPartial = "") }
+    fun clearDictResult() { state = state.copy(dictResult = "", dictLive = "") }
+
+    fun downloadLlm() {
+        if (state.dictBusy) return
+        val ctx = getApplication<Application>()
+        val m = state.llmModel
+        viewModelScope.launch {
+            state = state.copy(dictBusy = true)
+            try {
+                setStatus("Telefoon-AI downloaden (${m.sizeMb} MB, eenmalig)…")
+                downloadFile(m.url, m.localFile(ctx)) { pct -> setStatus("Telefoon-AI downloaden… $pct%") }
+                setStatus("Telefoon-AI klaar: ${m.label}")
+            } catch (e: Exception) {
+                setStatus("Download mislukt: ${e.message}")
+            } finally {
+                state = state.copy(dictBusy = false)
+            }
+        }
+    }
+
+    fun cancelAi() = LlmLib.cancel()
+
+    /** Runs the chosen analysis on the dictation and stores the markdown-lite result. */
+    fun analyzeDictation() {
+        val raw = state.dictText.trim()
+        if (raw.isEmpty()) { setStatus("Nog niets gedicteerd."); return }
+        if (state.dictBusy) return
+        stopDictation()
+        val lang = state.dictLang.code
+        val fallbackTitle = Dictation.titleOf(Dictation.analyze(raw, lang))
+        when (state.dictEngine) {
+            AiEngine.RULES -> {
+                state = state.copy(dictResult = Dictation.analyze(raw, lang), status = "Analyse klaar (regels, direct).")
+            }
+            AiEngine.OLLAMA -> viewModelScope.launch {
+                state = state.copy(dictBusy = true, dictLive = "")
+                setStatus("PC-AI (${state.ollamaModel}) maakt er een logische tekst van…")
+                try {
+                    val out = OllamaTranslator.generate(state.ollamaUrl, state.ollamaModel, Dictation.prompt(raw, lang, state.dictStyle))
+                    state = state.copy(dictResult = Dictation.tidyAi(out, fallbackTitle), status = "Klaar – opgemaakt door ${state.ollamaModel}.")
+                } catch (e: Exception) {
+                    setStatus("Ollama niet bereikbaar: ${e.message}. Gebruik 'Regels' of 'Telefoon-AI'.")
+                } finally {
+                    state = state.copy(dictBusy = false)
+                }
+            }
+            AiEngine.PHONE -> viewModelScope.launch {
+                val ctx = getApplication<Application>()
+                val m = state.llmModel
+                if (!LlmLib.available) { setStatus("Telefoon-AI is op dit toestel niet beschikbaar."); return@launch }
+                if (!m.isDownloaded(ctx)) { setStatus("Download eerst het AI-model (${m.sizeMb} MB) met de knop hieronder."); return@launch }
+                state = state.copy(dictBusy = true, dictLive = "")
+                try {
+                    setStatus("Telefoon-AI laden…")
+                    val ok = withContext(Dispatchers.IO) { LlmLib.load(m.localFile(ctx).path) }
+                    if (!ok) throw IllegalStateException("model kon niet geladen worden (te weinig geheugen?)")
+                    setStatus("Telefoon-AI schrijft… (dit kan een minuut duren)")
+                    val words = wordCount(raw)
+                    val out = withContext(Dispatchers.Default) {
+                        LlmLib.generate(
+                            "Je bent een behulpzame redacteur en volgt de instructies precies op.",
+                            Dictation.prompt(raw, lang, state.dictStyle),
+                            maxTokens = (words * 3 + 300).coerceAtMost(2000),
+                        ) { soFar -> viewModelScope.launch { state = state.copy(dictLive = soFar) }; true }
+                    }
+                    state = state.copy(dictResult = Dictation.tidyAi(out, fallbackTitle), dictLive = "", status = "Klaar – opgemaakt door de telefoon-AI.")
+                } catch (e: Exception) {
+                    setStatus("Telefoon-AI: ${e.message}")
+                } finally {
+                    state = state.copy(dictBusy = false)
+                }
+            }
+        }
+    }
+
+    /** What goes into the Word file: the analysis (or the local one) + optionally the original. */
+    fun exportMarkdown(): String {
+        val lang = state.dictLang.code
+        val base = state.dictResult.ifBlank { Dictation.analyze(state.dictText, lang) }
+        if (!state.dictWithOriginal || state.dictText.isBlank()) return base
+        val orig = Dictation.clean(state.dictText, lang).joinToString("\n\n")
+        return base.trimEnd() + "\n\n## " + (if (lang == "en") "Original dictation" else "Origineel dictaat") + "\n" + orig + "\n"
+    }
+
+    fun exportFileName() = Docx.fileName(exportMarkdown())
+
+    fun writeDocx(out: java.io.OutputStream) = Docx.write(exportMarkdown(), out)
 
     fun startListening() {
         stopAnimals()
@@ -336,6 +474,10 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
     // ---------------------------------------------------------------- SpeechEngine.Listener
 
     override fun onPartial(text: String) {
+        if (state.dictating) {
+            state = state.copy(dictPartial = if (text.startsWith("⏳") || text.startsWith("🎙")) text else text)
+            return
+        }
         state = state.copy(partial = text)
         if (whisper.isRunning) {
             if (text.isEmpty()) state = state.copy(partialTranslation = "")
@@ -361,6 +503,11 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
     }
 
     override fun onFinal(text: String, detectedTag: String?) {
+        if (state.dictating) {
+            val t = text.trim()
+            if (t.isNotEmpty()) state = state.copy(dictText = if (state.dictText.isBlank()) t else state.dictText.trimEnd() + "\n" + t, dictPartial = "")
+            return
+        }
         partialJob?.cancel()
         val id = nextId++
         viewModelScope.launch {
@@ -399,6 +546,7 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
     override fun onSpeechStatus(msg: String) = setStatus(msg)
 
     override fun onStopped() {
+        if (state.dictating) state = state.copy(dictating = false, dictPartial = "")
         state = state.copy(listening = false, level = 0f)
     }
 
@@ -526,6 +674,13 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
             recognizer = runCatching { Recognizer.valueOf(p.getString("recognizer", d.recognizer.name)!!) }.getOrDefault(d.recognizer),
             whisperModel = runCatching { WhisperModel.valueOf(p.getString("whisperModel", d.whisperModel.name)!!) }.getOrDefault(d.whisperModel),
             hearSubtitles = p.getBoolean("hearSubtitles", d.hearSubtitles),
+            dictLang = Languages.byCode(p.getString("dictLang", null)) ?: d.dictLang,
+            dictRecognizer = runCatching { Recognizer.valueOf(p.getString("dictRecognizer", d.dictRecognizer.name)!!) }.getOrDefault(d.dictRecognizer),
+            dictEngine = runCatching { AiEngine.valueOf(p.getString("dictEngine", d.dictEngine.name)!!) }.getOrDefault(d.dictEngine),
+            dictStyle = runCatching { Dictation.Style.valueOf(p.getString("dictStyle", d.dictStyle.name)!!) }.getOrDefault(d.dictStyle),
+            dictWithOriginal = p.getBoolean("dictWithOriginal", d.dictWithOriginal),
+            llmModel = runCatching { LlmModel.valueOf(p.getString("llmModel", d.llmModel.name)!!) }.getOrDefault(d.llmModel),
+            dictText = p.getString("dictText", "") ?: "",
             hear = SuperHearing.Settings(
                 maxGainDb = p.getFloat("hMaxGain", d.hear.maxGainDb),
                 targetDb = p.getFloat("hTarget", d.hear.targetDb),
@@ -557,6 +712,13 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
             .putString("recognizer", s.recognizer.name)
             .putString("whisperModel", s.whisperModel.name)
             .putBoolean("hearSubtitles", s.hearSubtitles)
+            .putString("dictLang", s.dictLang.code)
+            .putString("dictRecognizer", s.dictRecognizer.name)
+            .putString("dictEngine", s.dictEngine.name)
+            .putString("dictStyle", s.dictStyle.name)
+            .putBoolean("dictWithOriginal", s.dictWithOriginal)
+            .putString("llmModel", s.llmModel.name)
+            .putString("dictText", s.dictText)
             .putFloat("hMaxGain", s.hear.maxGainDb)
             .putFloat("hTarget", s.hear.targetDb)
             .putFloat("hCeiling", s.hear.ceilingDb)
@@ -568,6 +730,8 @@ class TranslatorViewModel(app: Application) : AndroidViewModel(app), SpeechEngin
     }
 
     override fun onCleared() {
+        save()   // keeps the dictation text
+        LlmLib.release()
         speech.stop()
         whisper.stop()
         hearing.stop()

@@ -55,7 +55,7 @@ import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.sin
 
-const val APP_VERSION = "1.1"
+const val APP_VERSION = "1.2"
 
 // ------------------------------------------------------------------ palette
 
@@ -341,6 +341,7 @@ fun CreditsDialog(onDismiss: () -> Unit) {
                 "ML Kit vertaling & taalherkenning – Google",
                 "YAMNet-geluidsmodel – Google (Apache 2.0)",
                 "TensorFlow Lite / MediaPipe – Google (Apache 2.0)",
+                "llama.cpp – ggml-org (MIT) · Qwen2.5-modellen – Alibaba (Apache 2.0)",
                 "Ollama – lokale taalmodellen (MIT)",
                 "Jetpack Compose – Android (Apache 2.0)",
                 "Code geschreven met Claude (Anthropic)",

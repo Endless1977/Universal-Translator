@@ -92,11 +92,23 @@ class OllamaTranslator(baseUrl: String, private val model: String) : TextTransla
             (0 until arr.length()).map { arr.getJSONObject(it).getString("name") }
         }
 
-        private fun request(url: String, body: String?): String {
+        /** Free-form generation (dictation AI). Long timeout: big texts take a while. */
+        suspend fun generate(baseUrl: String, model: String, prompt: String): String = withContext(Dispatchers.IO) {
+            val body = JSONObject()
+                .put("model", model)
+                .put("prompt", prompt)
+                .put("stream", false)
+                .put("keep_alive", "30m")
+                .put("options", JSONObject().put("temperature", 0.3).put("num_ctx", 8192))
+            JSONObject(request(normalize(baseUrl) + "/api/generate", body.toString(), readTimeoutMs = 300_000))
+                .optString("response")
+        }
+
+        private fun request(url: String, body: String?, readTimeoutMs: Int = 90000): String {
             val c = URL(url).openConnection() as HttpURLConnection
             try {
                 c.connectTimeout = 4000
-                c.readTimeout = 90000
+                c.readTimeout = readTimeoutMs
                 if (body != null) {
                     c.requestMethod = "POST"
                     c.doOutput = true

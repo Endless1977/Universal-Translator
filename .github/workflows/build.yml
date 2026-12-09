@@ -13,6 +13,7 @@ permissions:
 
 env:
   WHISPER_CPP_VERSION: v1.9.6
+  LLAMA_CPP_VERSION: b13119
 
 jobs:
   android:
@@ -26,8 +27,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.11.1"
-      - name: Get whisper.cpp
-        run: git clone --depth 1 --branch "$WHISPER_CPP_VERSION" https://github.com/ggml-org/whisper.cpp android/app/src/main/cpp/whisper.cpp
+      - name: Get whisper.cpp and llama.cpp
+        run: |
+          git clone --depth 1 --branch "$WHISPER_CPP_VERSION" https://github.com/ggml-org/whisper.cpp android/app/src/main/cpp/whisper.cpp
+          git clone --depth 1 --branch "$LLAMA_CPP_VERSION" https://github.com/ggml-org/llama.cpp android/llm/src/main/cpp/llama.cpp
       - name: Download YAMNet animal-sound model
         run: |
           mkdir -p android/app/src/main/assets
@@ -45,7 +48,14 @@ jobs:
         working-directory: android
         env:
           UT_KEYSTORE_PASSWORD: ${{ secrets.UT_KEYSTORE_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: gradle testReleaseUnitTest assembleRelease --no-daemon --stacktrace
+      - name: Keep unit-test Word file
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-docx
+          path: android/app/build/test-docx/*.docx
+          if-no-files-found: ignore
       - run: cp android/app/build/outputs/apk/release/app-release.apk UniversalTranslator.apk
       - uses: actions/upload-artifact@v4
         with:

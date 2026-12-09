@@ -16,3 +16,7 @@ UniversalTranslator-data/
 # whisper.cpp is checked out by the workflow
 android/app/src/main/cpp/whisper.cpp/
 android/app/.cxx/
+
+android/llm/src/main/cpp/llama.cpp/
+android/llm/.cxx/
+android/llm/build/

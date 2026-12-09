@@ -5,7 +5,7 @@
 <h1 align="center">Universal Translator</h1>
 
 <p align="center">
-  <b>Realtime tolk · live ondertitels · voorlezen · Superhoren · honden &amp; katten "vertalen"</b><br>
+  <b>Realtime tolk · live ondertitels · voorlezen · Superhoren · dicteren naar Word · honden &amp; katten "vertalen"</b><br>
   Android-app (standalone, offline) · HTML-versie · Windows portable<br>
   <i>Een Endless-productie</i>
 </p>
@@ -23,15 +23,19 @@
 
 ### Android
 
-| Vertalen (gesprek) | Superhoren | Dieren | Credits |
-|---|---|---|---|
-| <img src="docs/screenshots/android-vertalen.png" width="200"> | <img src="docs/screenshots/android-superhoren.png" width="200"> | <img src="docs/screenshots/android-dieren.png" width="200"> | <img src="docs/screenshots/android-credits.png" width="200"> |
+| Vertalen (gesprek) | Superhoren | Dicteren | Dieren | Credits |
+|---|---|---|---|---|
+| <img src="docs/screenshots/android-vertalen.png" width="170"> | <img src="docs/screenshots/android-superhoren.png" width="170"> | <img src="docs/screenshots/android-dicteren.png" width="170"> | <img src="docs/screenshots/android-dieren.png" width="170"> | <img src="docs/screenshots/android-credits.png" width="170"> |
 
 ### HTML / Windows
 
 | Start | Gesprek met live ondertitels | Superhoren | Dieren | Credits (klik op het wapen) |
 |---|---|---|---|---|
 | <img src="docs/screenshots/web-start.png" width="170"> | <img src="docs/screenshots/web-vertalen.png" width="170"> | <img src="docs/screenshots/web-superhoren.png" width="170"> | <img src="docs/screenshots/web-dieren.png" width="170"> | <img src="docs/screenshots/web-credits.png" width="170"> |
+
+| Dicteren | Resultaat na AI-analyse | Het Word-bestand |
+|---|---|---|
+| <img src="docs/screenshots/web-dicteren.png" width="200"> | <img src="docs/screenshots/web-dicteren-resultaat.png" width="200"> | <img src="docs/screenshots/word-voorbeeld.png" width="330"> |
 
 <img src="docs/screenshots/windows-vertalen.png" width="720" alt="Windows-versie">
 
@@ -45,6 +49,7 @@ Universal Translator is een tolk voor in je broekzak. Iemand praat, en jij ziet 
 
 Daarnaast:
 - **🎧 Superhoren**: richt je telefoon op een gesprek verderop en luister mee via je oortjes. Zachte stemmen worden versterkt, harde knallen worden begrensd (gehoorbescherming).
+- **📝 Dicteren**: praat, en de app schrijft mee. Daarna maakt een AI er een logische tekst van (notitie, brief, verslag of lijst, met samenvatting en actiepunten), die je opslaat of deelt als **Word-bestand (.docx)**.
 - **🐾 Dieren**: herkent blaffen, grommen, janken, miauwen, spinnen, blazen… en vertelt wat je hond of kat waarschijnlijk bedoelt.
 
 ## Functies
@@ -74,6 +79,19 @@ microfoon → hoog-doorlaat 120 Hz → stemmen naar voren (2,5 kHz) → ruispoor
 - **Ondertitels + vertaling** van wat je hoort: een gesprek op afstand volgen, ook in een andere taal.
 - Werkt alleen met oortjes of een koptelefoon (anders gaat de luidspreker rondzingen). Met draad is het direct, bij Bluetooth zit er wat vertraging in.
 
+### 📝 Dicteren → Word
+1. **Inspreken**: kies de dicteertaal en praat. De tekst verschijnt live; je kunt hem ook zelf aanpassen. Spraakopdrachten: *punt, komma, vraagteken, uitroepteken, dubbele punt, nieuwe regel, nieuwe alinea* (Engels: *full stop, comma, new paragraph…*). Begin met *"titel …"* voor een eigen titel.
+2. **Analyse**: maak er iets logisch van, op drie niveaus:
+
+| Analyse | Waar | Wat het doet |
+|---|---|---|
+| **Regels (direct)** | overal, offline, direct | leestekens en hoofdletters, opvulwoorden (*eh, ehm*) en dubbele woorden weg, alinea's, titel, genummerde lijsten (*ten eerste…*), actiepunten, kernwoorden, woordtelling |
+| **Telefoon-AI** | Android, offline | een klein taalmodel (Qwen2.5 via llama.cpp) dat op je telefoon zelf draait en de tekst herschrijft; eenmalige download 0,4 / 1,1 / 2,0 GB |
+| **PC (Ollama)** | Android, HTML, Windows | jouw eigen model op de pc; beste kwaliteit |
+
+   Kies een vorm: **Notitie, Brief, Verslag** (onderwerpen, besluiten, actiepunten), **Lijst** of **Tekst**. De AI herstelt spraakfouten, ordent de inhoud, voegt een samenvatting en actiepunten toe en verzint niets bij.
+3. **Word**: *Opslaan* of *Delen* (Android) / *Downloaden* (HTML/Windows) als `.docx` met echte Word-stijlen (Titel, Kop, opsommingen, nummering), zodat de inhoudsopgave en opmaak in Word gewoon werken. Optioneel komt het originele dictaat als bijlage mee.
+
 ### 🐾 Dieren
 Google's **YAMNet**-geluidsmodel (521 geluidssoorten) herkent:
 
@@ -99,6 +117,7 @@ Tik op het wapen linksboven voor de credits.
 | Vertalen | ML Kit (offline) of Ollama | Chrome-vertaler (offline), Ollama of online | idem, Ollama zonder extra instellingen |
 | Superhoren | ✅ | ✅ | ✅ |
 | Dieren | ✅ offline | ✅ | ✅ |
+| Dicteren → Word | ✅ regels, telefoon-AI, Ollama | ✅ regels, Ollama, browser-AI | ✅ regels, Ollama |
 
 ## Installeren
 
@@ -133,13 +152,16 @@ android/      Kotlin + Jetpack Compose
   ├ Translators.kt        ML Kit (offline) en Ollama
   ├ SuperHearing.kt       AudioRecord → DSP (filters, AGC, begrenzer) → AudioTrack
   ├ Animals.kt            YAMNet (TensorFlow Lite) + betekenissen
+  ├ Dictation.kt          dicteer-analyse, AI-prompts en eigen .docx-schrijver (unit-getest)
+  ├ Ai.kt                 telefoon-AI (llama.cpp via JNI) + modeldownload
+android/llm/  aparte module met llama.cpp (eigen ggml, afgeschermd van whisper.cpp)
   └ Ui.kt                 neon/glass-interface, hologram-wereldbol, credits
 index.html    HTML-versie (Web Speech, Translator API, Web Audio, MediaPipe)
 windows/      Go: embedt index.html, lokale server, Ollama-proxy, opent app-venster
 ```
 
 ### Zelf bouwen
-- **Android**: clone whisper.cpp in `android/app/src/main/cpp/whisper.cpp` (tag in de workflow), zet `yamnet.tflite` in `android/app/src/main/assets/` en open `android/` in Android Studio.
+- **Android**: clone whisper.cpp in `android/app/src/main/cpp/whisper.cpp` en llama.cpp in `android/llm/src/main/cpp/llama.cpp` (tags in de workflow), zet `yamnet.tflite` in `android/app/src/main/assets/` en open `android/` in Android Studio.
 - **Windows**: `cd windows && mkdir web && copy ..\index.html web\ && go build -ldflags "-H=windowsgui" -o UniversalTranslator.exe .`
 - **Vaste ondertekening** (zodat updates over de oude versie installeren): voeg de repo-secrets `UT_KEYSTORE_B64` (base64 van een `.jks` met alias `universaltranslator`) en `UT_KEYSTORE_PASSWORD` toe. Zonder deze secrets wordt met een tijdelijke sleutel ondertekend.
 
@@ -147,4 +169,4 @@ windows/      Go: embedt index.html, lokale server, Ollama-proxy, opent app-vens
 
 **Een Endless-productie**: idee &amp; ontwerp door Joris Zuijdervliet (Endless).
 
-Met dank aan: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) (MIT) · Whisper-modellen van OpenAI (MIT) · Google ML Kit · YAMNet &amp; MediaPipe/TensorFlow Lite (Apache 2.0) · [Ollama](https://ollama.com) (MIT) · MyMemory · Jetpack Compose. Code geschreven met Claude (Anthropic).
+Met dank aan: [whisper.cpp](https://github.com/ggml-org/whisper.cpp) &amp; [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT) · Whisper-modellen van OpenAI (MIT) · Qwen2.5-modellen (Apache 2.0) · Google ML Kit · YAMNet &amp; MediaPipe/TensorFlow Lite (Apache 2.0) · [Ollama](https://ollama.com) (MIT) · MyMemory · Jetpack Compose. Code geschreven met Claude (Anthropic).

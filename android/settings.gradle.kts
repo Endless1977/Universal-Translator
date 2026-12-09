@@ -13,4 +13,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "UniversalTranslator"
-include(":app")
+include(":app", ":llm")

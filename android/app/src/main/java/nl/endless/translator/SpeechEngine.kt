@@ -27,7 +27,7 @@ class SpeechEngine(private val context: Context, private val listener: Listener)
     }
 
     /** language == null means: detect automatically among [candidates]. */
-    data class Config(val language: Lang?, val candidates: List<Lang>, val preferOffline: Boolean)
+    data class Config(val language: Lang?, val candidates: List<Lang>, val preferOffline: Boolean, val dictation: Boolean = false)
 
     private val main = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
@@ -111,6 +111,15 @@ class SpeechEngine(private val context: Context, private val listener: Listener)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             if (onDevice) putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            if (cfg.dictation) {
+                // Dictation: allow thinking pauses, and ask for punctuation/capitals (Android 13+).
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2500L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L)
+                if (Build.VERSION.SDK_INT >= 33) {
+                    putExtra(EXTRA_ENABLE_FORMATTING, FORMATTING_OPTIMIZE_QUALITY)
+                    putExtra(EXTRA_MASK_OFFENSIVE_WORDS, false)
+                }
+            }
             if (cfg.language == null && detectionEnabled && cfg.candidates.size > 1 &&
                 Build.VERSION.SDK_INT >= 34
             ) {
@@ -215,6 +224,9 @@ class SpeechEngine(private val context: Context, private val listener: Listener)
         private const val EXTRA_LANGUAGE_SWITCH_ALLOWED_LANGUAGES = "android.speech.extra.LANGUAGE_SWITCH_ALLOWED_LANGUAGES"
         private const val LANGUAGE_SWITCH_BALANCED = "balanced"
         private const val KEY_DETECTED_LANGUAGE = "detected_language"
+        private const val EXTRA_ENABLE_FORMATTING = "android.speech.extra.ENABLE_FORMATTING"
+        private const val FORMATTING_OPTIMIZE_QUALITY = "quality"
+        private const val EXTRA_MASK_OFFENSIVE_WORDS = "android.speech.extra.MASK_OFFENSIVE_WORDS"
         private const val ERROR_LANGUAGE_NOT_SUPPORTED = 12
         private const val ERROR_LANGUAGE_UNAVAILABLE = 13
     }

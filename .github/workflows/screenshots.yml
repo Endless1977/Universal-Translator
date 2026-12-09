@@ -58,6 +58,10 @@ jobs:
             sleep 6
             adb exec-out screencap -p > docs/screenshots/android-dieren.png
             adb shell am force-stop nl.endless.translator
+            adb shell am start -W -n nl.endless.translator/.MainActivity --ez demo true --es tab dictate
+            sleep 6
+            adb exec-out screencap -p > docs/screenshots/android-dicteren.png
+            adb shell am force-stop nl.endless.translator
             adb shell am start -W -n nl.endless.translator/.MainActivity --ez credits true
             sleep 6
             adb exec-out screencap -p > docs/screenshots/android-credits.png

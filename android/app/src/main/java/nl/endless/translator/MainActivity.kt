@@ -45,7 +45,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // Extras used by the screenshot workflow: tab=translate|hearing|animals, demo=true, credits=true
         val startTab = when (intent?.getStringExtra("tab")) {
-            "hearing" -> Tab.HEARING; "animals" -> Tab.ANIMALS; else -> null
+            "hearing" -> Tab.HEARING; "animals" -> Tab.ANIMALS; "dictate" -> Tab.DICTATE; else -> null
         }
         val demo = intent?.getBooleanExtra("demo", false) == true
         val credits = intent?.getBooleanExtra("credits", false) == true
@@ -110,10 +110,37 @@ fun App(vm: TranslatorViewModel = viewModel(), startTab: Tab? = null, demo: Bool
     val toggleMic = { if (s.listening) vm.stopListening() else withMic { vm.startListening() } }
     val toggleAnimals = { if (s.animalListening) vm.stopAnimals() else withMic { vm.startAnimals() } }
     val toggleHearing = { if (s.hearOn) vm.stopHearing() else withMic { vm.startHearing() } }
+    val toggleDictation = { if (s.dictating) vm.stopDictation() else withMic { vm.startDictation() } }
+
+    // Word export: "save as" (Storage Access Framework) and "share" (FileProvider)
+    val saveDocx = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+    ) { uri ->
+        if (uri != null) runCatching {
+            ctx.contentResolver.openOutputStream(uri)?.use { vm.writeDocx(it) }
+            vm.setStatus("Word-bestand opgeslagen ✓")
+        }.onFailure { vm.setStatus("Opslaan mislukt: ${it.message}") }
+    }
+    val shareDocx = {
+        runCatching {
+            val dir = java.io.File(ctx.cacheDir, "exports").apply { mkdirs() }
+            val f = java.io.File(dir, vm.exportFileName())
+            f.outputStream().use { vm.writeDocx(it) }
+            val uri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+            val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                putExtra(android.content.Intent.EXTRA_SUBJECT, f.nameWithoutExtension)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            ctx.startActivity(android.content.Intent.createChooser(send, "Word-bestand delen"))
+        }.onFailure { vm.setStatus("Delen mislukt: ${it.message}") }
+        Unit
+    }
 
     val view = LocalView.current
-    DisposableEffect(s.listening || s.animalListening || s.hearOn) {
-        view.keepScreenOn = s.listening || s.animalListening || s.hearOn
+    DisposableEffect(s.listening || s.animalListening || s.hearOn || s.dictating) {
+        view.keepScreenOn = s.listening || s.animalListening || s.hearOn || s.dictating
         onDispose { view.keepScreenOn = false }
     }
 
@@ -123,7 +150,7 @@ fun App(vm: TranslatorViewModel = viewModel(), startTab: Tab? = null, demo: Bool
         return
     }
 
-    val active = when (s.tab) { Tab.TRANSLATE -> s.listening; Tab.HEARING -> s.hearOn; Tab.ANIMALS -> s.animalListening }
+    val active = when (s.tab) { Tab.TRANSLATE -> s.listening; Tab.HEARING -> s.hearOn; Tab.ANIMALS -> s.animalListening; Tab.DICTATE -> s.dictating }
     val level = when (s.tab) {
         Tab.HEARING -> ((s.hearInDb + 70f) / 70f).coerceIn(0f, 1f)
         else -> s.level
@@ -132,10 +159,12 @@ fun App(vm: TranslatorViewModel = viewModel(), startTab: Tab? = null, demo: Bool
     Box(Modifier.fillMaxSize().neonBackground()) {
         Column(Modifier.fillMaxSize()) {
             Header(onCrest = { showCredits = true }) {
-                if (s.tab != Tab.ANIMALS) {
+                if (s.tab == Tab.TRANSLATE || s.tab == Tab.HEARING) {
                     IconButton(onClick = { subtitleMode = true }) { Icon(Icons.Filled.Fullscreen, "Ondertitelmodus", tint = Neon.Cyan) }
                 }
-                IconButton(onClick = { if (s.tab == Tab.ANIMALS) vm.clearAnimals() else vm.clearLines() }) {
+                IconButton(onClick = {
+                    when (s.tab) { Tab.ANIMALS -> vm.clearAnimals(); Tab.DICTATE -> vm.clearDictation(); else -> vm.clearLines() }
+                }) {
                     Icon(Icons.Filled.DeleteSweep, "Wissen", tint = Neon.Cyan)
                 }
                 IconButton(onClick = { showSettings = true }) { Icon(Icons.Filled.Settings, "Instellingen", tint = Neon.Cyan) }
@@ -145,6 +174,7 @@ fun App(vm: TranslatorViewModel = viewModel(), startTab: Tab? = null, demo: Bool
                     TabItem(Tab.TRANSLATE, "Vertalen", Icons.Filled.Translate),
                     TabItem(Tab.HEARING, "Superhoren", Icons.Filled.Hearing),
                     TabItem(Tab.ANIMALS, "Dieren", Icons.Filled.Pets),
+                    TabItem(Tab.DICTATE, "Dicteren", Icons.Filled.EditNote),
                 ),
                 s.tab, vm::setTab,
             )
@@ -159,12 +189,17 @@ fun App(vm: TranslatorViewModel = viewModel(), startTab: Tab? = null, demo: Bool
                     }
                     Tab.HEARING -> HearingScreen(s, vm, Modifier.fillMaxSize())
                     Tab.ANIMALS -> AnimalScreen(s, vm, Modifier.fillMaxSize())
+                    Tab.DICTATE -> DictateScreen(
+                        s, vm, Modifier.fillMaxSize(),
+                        onSave = { saveDocx.launch(vm.exportFileName()) },
+                        onShare = shareDocx,
+                    )
                 }
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = 2.dp)) {
                     GlowMic(
                         active = active,
                         idleIcon = if (s.tab == Tab.HEARING) Icons.Filled.Hearing else Icons.Filled.Mic,
-                        onClick = when (s.tab) { Tab.TRANSLATE -> toggleMic; Tab.HEARING -> toggleHearing; Tab.ANIMALS -> toggleAnimals },
+                        onClick = when (s.tab) { Tab.TRANSLATE -> toggleMic; Tab.HEARING -> toggleHearing; Tab.ANIMALS -> toggleAnimals; Tab.DICTATE -> toggleDictation },
                     )
                 }
             }
@@ -458,6 +493,126 @@ private fun MeterRow(label: String, value: Float, text: String, color: Color) {
     }
 }
 
+// ------------------------------------------------------------------------ dictate tab
+
+@Composable
+private fun DictateScreen(s: UiState, vm: TranslatorViewModel, modifier: Modifier, onSave: () -> Unit, onShare: () -> Unit) {
+    val scroll = rememberScrollState()
+    LaunchedEffect(s.dictText.length, s.dictLive.length) { if (s.dictating || s.dictBusy) scroll.animateScrollTo(scroll.maxValue) }
+    Column(
+        modifier.verticalScroll(scroll).padding(horizontal = 12.dp).padding(bottom = 110.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // language + recognizer
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            LanguagePanel("Dicteertaal", s.dictLang, includeAuto = false, onPick = vm::setDictLang, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                NeonChip("Android (live)", s.dictRecognizer == Recognizer.ANDROID) { vm.setDictRecognizer(Recognizer.ANDROID) }
+                NeonChip("Whisper (offline)", s.dictRecognizer == Recognizer.WHISPER) { vm.setDictRecognizer(Recognizer.WHISPER) }
+            }
+        }
+
+        // editor
+        Column(Modifier.fillMaxWidth().glass(20.dp, active = s.dictating).hudCorners().padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(if (s.dictating) "● Dicteren…" else "Dictaat", color = if (s.dictating) Neon.Orange else Neon.Cyan, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text("${Regex("\\p{L}+").findAll(s.dictText).count()} woorden", color = Neon.Dim, fontSize = 12.sp)
+            }
+            Spacer(Modifier.height(6.dp))
+            androidx.compose.foundation.text.BasicTextField(
+                value = s.dictText,
+                onValueChange = vm::setDictText,
+                textStyle = androidx.compose.ui.text.TextStyle(color = Neon.Text, fontSize = 17.sp, lineHeight = 24.sp),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Neon.Cyan),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 150.dp),
+                decorationBox = { inner ->
+                    if (s.dictText.isEmpty()) {
+                        Text(
+                            "Druk op de microfoon en spreek. Zeg \"punt\", \"komma\", \"vraagteken\" of \"nieuwe alinea\". " +
+                                "Begin met \"titel …\" voor een eigen titel. Je kunt de tekst hier ook zelf aanpassen.",
+                            color = Neon.Dim, fontSize = 15.sp,
+                        )
+                    }
+                    inner()
+                },
+            )
+            if (s.dictPartial.isNotBlank()) Text(s.dictPartial, color = Neon.Orange, fontSize = 17.sp)
+        }
+
+        // analysis
+        Column(Modifier.fillMaxWidth().glass(20.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("✨ Analyse – maak er iets logisch van", fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                AiEngine.entries.forEach { e -> NeonChip(e.label, s.dictEngine == e) { vm.setDictEngine(e) } }
+            }
+            if (s.dictEngine != AiEngine.RULES) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Dictation.Style.entries.forEach { st -> NeonChip(st.label, s.dictStyle == st, Neon.Orange) { vm.setDictStyle(st) } }
+                }
+            }
+            Text(
+                when (s.dictEngine) {
+                    AiEngine.RULES -> "Direct en offline: leestekens, hoofdletters, opvulwoorden weg, alinea's, titel, genummerde lijsten, actiepunten en kernwoorden."
+                    AiEngine.PHONE -> "AI op je telefoon (${s.llmModel.label}): herschrijft tot een logische tekst met samenvatting. Offline, duurt ±1 minuut."
+                    AiEngine.OLLAMA -> "AI op je pc (${s.ollamaModel}): de beste kwaliteit. Stel het adres in bij Instellingen."
+                },
+                color = Neon.Dim, fontSize = 12.sp,
+            )
+            if (s.dictEngine == AiEngine.PHONE && !vm.llmDownloaded(s.llmModel)) {
+                OutlinedButton(onClick = vm::downloadLlm, enabled = !s.dictBusy) { Text("AI-model downloaden (${s.llmModel.sizeMb} MB, eenmalig)") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = vm::analyzeDictation, enabled = !s.dictBusy && s.dictText.isNotBlank()) {
+                    Icon(Icons.Filled.AutoAwesome, null); Spacer(Modifier.width(6.dp)); Text(if (s.dictBusy) "Bezig…" else "Analyseer")
+                }
+                if (s.dictBusy && s.dictEngine == AiEngine.PHONE) OutlinedButton(onClick = vm::cancelAi) { Text("Stop") }
+            }
+        }
+
+        // result preview
+        val preview = if (s.dictBusy && s.dictLive.isNotBlank()) s.dictLive else s.dictResult
+        if (preview.isNotBlank()) {
+            Column(Modifier.fillMaxWidth().glass(20.dp, edge = Neon.Orange, active = true).padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (s.dictBusy) "AI schrijft…" else "Resultaat", color = Neon.Orange, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    if (!s.dictBusy) IconButton(onClick = vm::clearDictResult) { Icon(Icons.Filled.Close, "Resultaat wissen", tint = Neon.Dim) }
+                }
+                MarkdownPreview(preview)
+            }
+        }
+
+        // export
+        Column(Modifier.fillMaxWidth().glass(20.dp).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("📄 Word (.docx)", fontWeight = FontWeight.SemiBold)
+            SwitchRow("Origineel dictaat als bijlage toevoegen", s.dictWithOriginal, vm::setDictWithOriginal)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onSave, enabled = s.dictText.isNotBlank() && !s.dictBusy) { Icon(Icons.Filled.Save, null); Spacer(Modifier.width(6.dp)); Text("Opslaan") }
+                OutlinedButton(onClick = onShare, enabled = s.dictText.isNotBlank() && !s.dictBusy) { Icon(Icons.Filled.Share, null); Spacer(Modifier.width(6.dp)); Text("Delen") }
+            }
+            if (s.dictResult.isBlank()) Text("Zonder analyse gebruikt de export automatisch de snelle regel-analyse.", color = Neon.Dim, fontSize = 12.sp)
+        }
+    }
+}
+
+/** Renders markdown-lite (# title, ## heading, - bullet, 1. item, **bold**) in the app style. */
+@Composable
+private fun MarkdownPreview(md: String) {
+    var n = 0
+    Dictation.parse(md).forEach { b ->
+        if (b.type != "ol") n = 0
+        val text = b.text.replace("**", "")
+        when (b.type) {
+            "title" -> Text(text, color = Neon.Text, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 6.dp))
+            "h1", "h2" -> Text(text, color = Neon.Cyan, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp, bottom = 2.dp))
+            "ul" -> Row { Text("•  ", color = Neon.Cyan); Text(text, color = Neon.Text) }
+            "ol" -> { n++; Row { Text("$n.  ", color = Neon.Cyan); Text(text, color = Neon.Text) } }
+            "meta" -> Text(text, color = Neon.Dim, fontSize = 12.sp)
+            else -> Text(text, color = Neon.Text, modifier = Modifier.padding(vertical = 3.dp))
+        }
+    }
+}
+
 // ------------------------------------------------------------------------ animals tab
 
 @Composable
@@ -557,6 +712,20 @@ private fun SettingsSheet(s: UiState, vm: TranslatorViewModel, onDismiss: () -> 
                 OutlinedButton(onClick = vm::downloadWhisper, enabled = !s.whisperBusy) { Text(if (s.whisperBusy) "Bezig…" else "Model nu downloaden") }
                 if (!WhisperLib.available) Text("Whisper kon op dit toestel niet geladen worden.", color = Color(0xFFE57373))
             }
+
+            Section("Dicteer-AI op de telefoon")
+            Text(
+                "Een klein taalmodel dat op je telefoon zelf draait (geen internet of pc nodig). Eén keer downloaden; " +
+                    "groter = beter Nederlands maar trager en meer geheugen.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                LlmModel.entries.forEach { m ->
+                    val have = vm.llmDownloaded(m)
+                    FilterChip(s.llmModel == m, { vm.setLlmModel(m) }, { Text("${m.label} · ${m.sizeMb} MB" + if (have) " ✓" else "") })
+                }
+            }
+            OutlinedButton(onClick = vm::downloadLlm, enabled = !s.dictBusy) { Text(if (s.dictBusy) "Bezig…" else "AI-model downloaden") }
 
             Section("Spraakherkenning")
             SwitchRow("Liefst offline herkenning (op toestel)", s.preferOffline, vm::setPreferOffline)
