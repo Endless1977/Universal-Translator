@@ -39,6 +39,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: |
             adb install -r UniversalTranslator.apk
+            adb logcat -c || true
             adb shell pm grant nl.endless.translator android.permission.RECORD_AUDIO
             adb shell cmd uimode night yes
             mkdir -p docs/screenshots
@@ -61,6 +62,7 @@ jobs:
             adb shell am start -W -n nl.endless.translator/.MainActivity --ez demo true --es tab dictate
             sleep 6
             adb exec-out screencap -p > docs/screenshots/android-dicteren.png
+            adb logcat -d -b crash | tail -60 || true
             adb shell am force-stop nl.endless.translator
             adb shell am start -W -n nl.endless.translator/.MainActivity --ez credits true
             sleep 6
