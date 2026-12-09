@@ -27,7 +27,8 @@ object Dictation {
         TEXT("Tekst", "een vloeiende, doorlopende tekst", "a fluent, continuous text"),
     }
 
-    private fun rx(p: String) = Regex("(?iU)$p")
+    // Note: no (?U) flag – Android's ICU regex engine rejects it (and is Unicode-aware anyway).
+    private fun rx(p: String) = Regex(p, RegexOption.IGNORE_CASE)
 
     private val CMD_NL = listOf(
         rx("\\bnieuwe alinea\\b") to "\n\n", rx("\\bnieuwe regel\\b") to "\n",
